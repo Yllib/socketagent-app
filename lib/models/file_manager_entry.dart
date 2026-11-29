@@ -22,6 +22,10 @@ class FileManagerEntry {
   final FileManagerEntryKind kind;
   final int? size;
   final DateTime? modifiedAt;
+
+  /// The server's download version for a file: changes whenever the file's
+  /// bytes are replaced, so it tells a saved copy from the current file.
+  final String? version;
   final bool hidden;
   final String? extension;
   final String? mimeType;
@@ -38,12 +42,25 @@ class FileManagerEntry {
     required this.isProtected,
     this.size,
     this.modifiedAt,
+    this.version,
     this.extension,
     this.mimeType,
     this.protectedLabel,
   });
 
   bool get isDirectory => kind == FileManagerEntryKind.directory;
+
+  /// Whether a copy saved on this device is no longer this file. Compares the
+  /// version the copy was downloaded at, then falls back to size for copies
+  /// saved before versions were recorded or servers that don't send one.
+  bool differsFromDownload({String? savedVersion, required int savedSize}) {
+    final current = version;
+    if (current != null && savedVersion != null) {
+      // HTTP downloads record the version as a quoted ETag.
+      return current != savedVersion.replaceAll('"', '');
+    }
+    return size != null && size != savedSize;
+  }
 
   factory FileManagerEntry.fromJson(Map<String, dynamic> json) {
     return FileManagerEntry(
@@ -52,6 +69,7 @@ class FileManagerEntry {
       kind: _parseKind(json['kind'] as String?),
       size: (json['size'] as num?)?.toInt(),
       modifiedAt: DateTime.tryParse(json['modifiedAt'] as String? ?? ''),
+      version: json['version'] as String?,
       hidden: json['hidden'] == true,
       extension: json['extension'] as String?,
       mimeType: json['mimeType'] as String?,

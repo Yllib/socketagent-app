@@ -629,7 +629,16 @@ class _FileManagerScreenState extends State<FileManagerScreen> {
     final localPath = fileId == null
         ? null
         : provider.getReceivedFilePath(fileId);
-    final hasLocalFile = localPath != null && File(localPath).existsSync();
+    final localFile = localPath == null ? null : File(localPath);
+    final hasLocalFile = localFile != null && localFile.existsSync();
+    // A rebuilt file keeps its path and fileId, so check the saved copy is
+    // still this file before offering to open it.
+    final localIsStale =
+        hasLocalFile &&
+        entry.differsFromDownload(
+          savedVersion: provider.getReceivedFileVersion(fileId!),
+          savedSize: localFile.lengthSync(),
+        );
     final errorColor = Theme.of(context).colorScheme.error;
     final action = await showAdaptiveActionSheet<String>(
       context: context,
@@ -637,7 +646,7 @@ class _FileManagerScreenState extends State<FileManagerScreen> {
       subtitle: entry.path,
       sections: [
         AdaptiveSheetSection([
-          if (hasLocalFile)
+          if (hasLocalFile && !localIsStale)
             AdaptiveSheetAction(
               value: 'open',
               label: 'Open downloaded file',
@@ -652,7 +661,12 @@ class _FileManagerScreenState extends State<FileManagerScreen> {
             ),
           AdaptiveSheetAction(
             value: 'download',
-            label: hasLocalFile ? 'Download again' : 'Download',
+            label: localIsStale
+                ? 'Download new version'
+                : hasLocalFile
+                ? 'Download again'
+                : 'Download',
+            subtitle: localIsStale ? 'Changed since you downloaded it' : null,
             icon: Icons.download_outlined,
           ),
           const AdaptiveSheetAction(

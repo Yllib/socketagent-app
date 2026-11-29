@@ -632,6 +632,9 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   // All file maps keyed on the unique SendFile delivery ID. Content/version
   // identity is tracked separately in _serverFileVersions.
   final Map<String, String> _receivedFiles = {}; // fileId → local path
+  // fileId → server version of the bytes saved at _receivedFiles. A server
+  // path keeps its fileId when the file is rebuilt, so this tells them apart.
+  final Map<String, String> _receivedFileVersions = {};
   final Map<String, String> _serverFiles = {}; // fileId → server path
   final Map<String, String> _serverFileNames = {}; // fileId → display name
   final Map<String, int> _serverFileSizes = {}; // fileId → bytes
@@ -21014,6 +21017,10 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// Get local path for a downloaded file by fileId
   String? getReceivedFilePath(String fileId) => _receivedFiles[fileId];
 
+  /// Server version of the saved copy, or null when it wasn't recorded.
+  String? getReceivedFileVersion(String fileId) =>
+      _receivedFileVersions[fileId];
+
   /// Get server path for a file available for download by fileId
   String? getServerFilePath(String fileId) => _serverFiles[fileId];
 
@@ -21113,6 +21120,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// Clear received state for a file so it can be re-downloaded
   void clearReceivedFile(String fileId) {
     _receivedFiles.remove(fileId);
+    _receivedFileVersions.remove(fileId);
     _downloadErrors.remove(fileId);
     notifyListeners();
   }
@@ -21476,6 +21484,14 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
               (part.total == null ||
                   await File(target).length() == part.total)) {
             _receivedFiles[id] = target;
+            // Parts completed before savedVersion existed kept the saved
+            // copy's version in 'version' until the next download began.
+            final saved =
+                data['savedVersion'] as String? ??
+                (data['state'] == 'complete'
+                    ? data['version'] as String?
+                    : null);
+            if (saved != null) _receivedFileVersions[id] = saved;
           } else if (data['state'] == 'active' ||
               data['state'] == 'paused' ||
               data['state'] == 'finishing') {
@@ -21876,6 +21892,14 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       );
       _receivedFiles[id] = target.path;
       part.metadata['target'] = target.path;
+      final saved = part.version ?? _serverFileVersions[id];
+      if (saved != null) {
+        _receivedFileVersions[id] = saved;
+        part.metadata['savedVersion'] = saved;
+      } else {
+        _receivedFileVersions.remove(id);
+        part.metadata.remove('savedVersion');
+      }
       _showDownloadFinishedNotification(id, name);
     }
     part.metadata['state'] = 'complete';
