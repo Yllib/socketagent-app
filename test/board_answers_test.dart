@@ -86,6 +86,31 @@ void main() {
       '   Answer: MSRP\n'
       '   not dealer cost',
     );
+
+    // The chat reads the same message back to draw it as a card.
+    final parsed = parseBoardAnswers(message)!;
+    expect(parsed.board, 'Wakespeed');
+    expect(parsed.answers.map((a) => (a.verdict, a.title, a.cardId)), [
+      ('Approved', 'Website release', 'c_1'),
+      ("Don't send", 'Reply to Ashlyn', 'c_2'),
+      ('Answered', 'Promotion pricing', 'c_3'),
+    ]);
+    expect(parsed.answers[0].replyLabel, 'Note');
+    expect(parsed.answers[0].reply, 'After 6pm');
+    expect(parsed.answers[1].reply, isNull);
+    expect(parsed.answers[2].question, 'Which price list?');
+    expect(parsed.answers[2].reply, 'MSRP\nnot dealer cost');
+  });
+
+  test('ordinary messages are not read as board answers', () {
+    expect(parseBoardAnswers('Answers from the Wakespeed board:'), isNull);
+    expect(
+      parseBoardAnswers(
+        'Answers from the Wakespeed board:\n\nI approve all of them.',
+      ),
+      isNull,
+    );
+    expect(parseBoardAnswers('deploy it'), isNull);
   });
 
   test(

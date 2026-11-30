@@ -232,6 +232,71 @@ String boardAnswersMessage(String boardName, List<BoardCard> cards) {
   return lines.join('\n');
 }
 
+/// One card's answer, read back out of a [boardAnswersMessage].
+typedef BoardAnswer = ({
+  String verdict,
+  String title,
+  String cardId,
+  String question,
+  String? replyLabel,
+  String? reply,
+});
+
+final _answersHeader = RegExp(r'^Answers from the (.+) board:$');
+final _answerLine = RegExp(
+  r"^\d+\. (Send it|Don't send|Approved|Declined|Answered): (.*) \(card (\S+)\)$",
+);
+final _answerField = RegExp(r'^   (Question|Answer|Note): ?(.*)$');
+
+/// The board name and answers in a [boardAnswersMessage], or null when
+/// [text] is not one. The chat shows these as a card instead of a bubble.
+({String board, List<BoardAnswer> answers})? parseBoardAnswers(String text) {
+  final lines = text.trim().split('\n');
+  final board = _answersHeader.firstMatch(lines.first)?.group(1);
+  if (board == null) return null;
+  final answers = <BoardAnswer>[];
+  ({String verdict, String title, String cardId})? head;
+  final fields = <String, List<String>>{};
+  String? field;
+  void finish() {
+    final h = head;
+    if (h == null) return;
+    final replyLabel = fields.containsKey('Answer')
+        ? 'Answer'
+        : fields.containsKey('Note')
+        ? 'Note'
+        : null;
+    answers.add((
+      verdict: h.verdict,
+      title: h.title,
+      cardId: h.cardId,
+      question: (fields['Question'] ?? const []).join('\n').trim(),
+      replyLabel: replyLabel,
+      reply: replyLabel == null ? null : fields[replyLabel]!.join('\n').trim(),
+    ));
+  }
+
+  for (final line in lines.skip(1)) {
+    if (_answerLine.firstMatch(line) case final m?) {
+      finish();
+      head = (verdict: m.group(1)!, title: m.group(2)!, cardId: m.group(3)!);
+      fields.clear();
+      field = null;
+    } else if (head == null) {
+      if (line.trim().isNotEmpty) return null;
+    } else if (_answerField.firstMatch(line) case final m?) {
+      field = m.group(1)!;
+      fields[field] = [m.group(2)!];
+    } else if (field != null && line.startsWith('   ')) {
+      fields[field]!.add(line.substring(3));
+    } else if (line.trim().isNotEmpty) {
+      return null;
+    }
+  }
+  finish();
+  return answers.isEmpty ? null : (board: board, answers: answers);
+}
+
 enum LinkKind { session, ticket, thread, url }
 
 class CardLink {

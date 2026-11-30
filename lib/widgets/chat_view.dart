@@ -44,6 +44,8 @@ import 'codex_activity_card.dart';
 import 'notification_receipt_card.dart';
 import 'socketagent_tool_card.dart';
 import 'prompt_notice_card.dart';
+import 'board_answers_card.dart';
+import '../models/project_board.dart';
 import '../models/composer_attachment.dart';
 import '../config/app_palette.dart';
 import 'light_backdrop.dart';
@@ -1704,6 +1706,17 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
   Widget _buildMessageCard(ChatMessage msg, String rowKey) {
     switch (msg.type) {
       case MessageType.text:
+        if (msg.sender == MessageSender.user) {
+          if (parseBoardAnswers(msg.textContent) case final answers?) {
+            final card = BoardAnswersCard(
+              answers: answers,
+              serverId: widget.serverId,
+            );
+            return _timestampRowKeys.contains(rowKey)
+                ? TimestampedChatCard(timestamp: msg.timestamp, child: card)
+                : card;
+          }
+        }
         return MessageBubble(
           message: msg,
           showTimestamp: _timestampRowKeys.contains(rowKey),
