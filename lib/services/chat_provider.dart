@@ -109,6 +109,7 @@ import '../models/visible_transcript_ledger.dart';
 import 'ai_response_report_service.dart';
 import '../config/app_distribution.dart';
 import '../util/format.dart';
+import '../util/tool_preview.dart';
 import 'package:app/platform/app_platform.dart';
 import 'package:app/platform/browser_label.dart';
 import 'package:pinenacl/api.dart' show PineNaClUtils;
@@ -1131,12 +1132,10 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       } else if (claude &&
           message.type == MessageType.toolCall &&
           message.toolName != null) {
-        final input = message.toolInput ?? const <String, dynamic>{};
-        final target = ['file_path', 'command', 'pattern', 'query', 'prompt']
-            .map((key) => input[key])
-            .whereType<String>()
-            .firstWhere((value) => value.isNotEmpty, orElse: () => '');
-        text = '[${message.toolName}] $target';
+        text = toolCallPreview(
+          message.toolName!,
+          message.toolInput ?? const <String, dynamic>{},
+        );
       } else {
         continue;
       }

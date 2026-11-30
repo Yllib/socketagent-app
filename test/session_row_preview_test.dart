@@ -52,7 +52,7 @@ void main() {
           'input': {'command': 'npm run build'},
           'toolUseId': 'tool-1',
         });
-        expect(provider.activeSessionListPreview, '[Bash] npm run build');
+        expect(provider.activeSessionListPreview, 'npm run build');
       });
     },
   );
