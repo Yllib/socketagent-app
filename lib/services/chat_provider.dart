@@ -2504,16 +2504,20 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool isSessionAvailable(Session session) =>
       sessionServerStatus(session) == ConnectionStatus.connected;
 
+  /// The connection to the open session's computer, which the header's dot
+  /// shows. With no session open, or one not tied to a computer, it is the
+  /// app's overall status: connected when any computer is.
+  ConnectionStatus get activeSessionStatus {
+    final serverId = _activeSessionServerId ?? '';
+    if (_activeSessionId == null || serverId.isEmpty) return _connectionStatus;
+    return _connMgr.statusOf(serverId);
+  }
+
   /// Whether the open session's computer is unreachable, so the transcript is
   /// the phone's cached copy. Reconnecting resumes it and refreshes history.
-  bool get activeSessionOffline {
-    if (_activeSessionId == null) return false;
-    final serverId = _activeSessionServerId ?? '';
-    final status = serverId.isEmpty
-        ? _connectionStatus
-        : _connMgr.statusOf(serverId);
-    return status != ConnectionStatus.connected;
-  }
+  bool get activeSessionOffline =>
+      _activeSessionId != null &&
+      activeSessionStatus != ConnectionStatus.connected;
 
   Future<String?> fetchServerFileBase64(
     String filePath, {

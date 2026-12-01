@@ -1478,7 +1478,7 @@ class _ChatScreenState extends State<_ChatScreen> {
                     if (hasSession) _buildBoardButton(provider),
                     if (provider.lastUsage != null)
                       _buildUsageIndicator(provider, provider.lastUsage!),
-                    _buildConnectionIndicator(provider.connectionStatus),
+                    _buildConnectionIndicator(provider.activeSessionStatus),
                   ],
                 ),
               ),
