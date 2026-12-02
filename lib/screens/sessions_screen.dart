@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../util/format.dart';
 import '../widgets/extra_folders_dialog.dart';
 import '../widgets/adaptive_action_sheet.dart';
+import '../widgets/computer_picker.dart';
 import '../widgets/transfer_history_dialog.dart';
 import '../widgets/session_filter_dialog.dart';
 import '../widgets/session_backend_watermark.dart';
@@ -209,7 +210,7 @@ class _SessionsTabState extends State<SessionsTab> {
           AdaptiveSheetAction(
             value: SessionBrowserMode.create,
             label: 'New session',
-            subtitle: 'Choose a computer and working folder',
+            subtitle: 'Choose a computer, then a working folder',
             icon: Icons.add_comment_outlined,
             trailing: Icon(Icons.chevron_right),
           ),
@@ -225,12 +226,24 @@ class _SessionsTabState extends State<SessionsTab> {
     );
     if (mode == null || !context.mounted) return;
 
+    // With more than one computer, say which one first, so the folder or
+    // history browser never opens on a computer the user didn't choose.
+    var serverId = _serverIdForNewSession(provider);
+    if (provider.serverConfigs.length > 1) {
+      serverId = await pickComputer(
+        context,
+        provider,
+        title: mode == SessionBrowserMode.create
+            ? 'New session on'
+            : 'Resume a session from',
+      );
+      if (serverId == null || !context.mounted) return;
+    }
+
     final result = await Navigator.of(context).push<SessionBrowserResult>(
       MaterialPageRoute(
-        builder: (_) => SessionBrowserScreen(
-          mode: mode,
-          initialServerId: _serverIdForNewSession(provider),
-        ),
+        builder: (_) =>
+            SessionBrowserScreen(mode: mode, initialServerId: serverId),
       ),
     );
     if (result == null || !context.mounted) return;
