@@ -105,6 +105,26 @@ void main() {
       expect(provider.activeDeliveryProblems.map((r) => r.id), [failed.id]);
     }, onClientMessage: received.add);
   });
+  // A message injected into a starting run once never got saved, so every
+  // retry came back "pending" and the next message in that chat never left.
+  test('a prompt the computer holds does not hold later prompts', () async {
+    final received = <Map<String, dynamic>>[];
+    await withSession((provider, send) async {
+      await provider.sendPrompt('held');
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      final held = provider.pendingOutgoing.single;
+      await send({
+        'type': 'command_receipt',
+        'commandId': held.id,
+        'status': 'pending',
+      });
+      await provider.sendPrompt('still goes out');
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      final prompts = received.where((m) => m['type'] == 'prompt').toList();
+      expect(prompts.map((m) => m['text']), ['held', 'still goes out']);
+      expect(provider.pendingOutgoing.map((r) => r.id), contains(held.id));
+    }, onClientMessage: received.add);
+  });
   test('a failure the session already explained adds no second card', () async {
     await withSession((provider, send) async {
       int errorCards() =>

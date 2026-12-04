@@ -772,6 +772,11 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool _outgoingDisposed = false;
   final Map<String, DateTime> _outgoingSentAt = {};
 
+  /// Requests the computer answered "pending" for: it has them but has not
+  /// saved them yet. They are retried to learn the outcome but no longer hold
+  /// later messages to the same chat behind them.
+  final Set<String> _outgoingHeldByComputer = {};
+
   /// The last error for requests that are still retrying, so a send that
   /// keeps failing shows why instead of sitting queued.
   final Map<String, TracedError> _outgoingRetryErrors = {};
@@ -4308,7 +4313,13 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
           )) {
         continue;
       }
-      _messages.add(
+      // Back in its place by send time, so an old unsent message does not
+      // jump below newer replies each time the chat reloads.
+      final later = _messages.indexWhere(
+        (m) => m.timestamp.isAfter(request.createdAt),
+      );
+      _messages.insert(
+        later < 0 ? _messages.length : later,
         ChatMessage(
           id: request.id,
           sender: MessageSender.user,
@@ -4416,6 +4427,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   void _forgetOutgoing(String id) {
     _pendingPromptDispatches.remove(id);
     _outgoingSentAt.remove(id);
+    _outgoingHeldByComputer.remove(id);
     _outgoingRetryErrors.remove(id);
     unawaited(
       _outgoingQueue.remove(id).catchError((Object error) {
@@ -4465,7 +4477,10 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
         if (request.error != null) continue;
         final destination =
             '${request.serverId}:${request.payload['sessionId'] ?? request.payload['clientConversationId'] ?? request.payload['cwd']}';
-        if (!destinations.add(destination)) continue;
+        if (!_outgoingHeldByComputer.contains(request.id) &&
+            !destinations.add(destination)) {
+          continue;
+        }
         if (_pendingHardStops.containsKey(
           _hardStopKey(
             request.serverId,
@@ -7030,8 +7045,26 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
             if (msg['status'] == 'accepted' || msg['status'] == 'pending') {
               _markReceived(commandId);
             }
+            if (msg['status'] == 'pending') {
+              _outgoingHeldByComputer.add(commandId);
+              unawaited(_drainOutgoingQueue());
+            }
             if (msg['status'] == 'accepted' && pending.error == null) {
               _forgetOutgoing(commandId);
+            } else if (msg['status'] == 'pending' &&
+                pending.error == null &&
+                DateTime.now().difference(pending.createdAt) >
+                    const Duration(minutes: 10)) {
+              _failOutgoing(
+                commandId,
+                traceError(
+                  'command_unconfirmed',
+                  'The computer has this message but never confirmed saving '
+                      'it. Check the conversation, then discard it or send it '
+                      'again.',
+                  serverId: serverId,
+                ),
+              );
             } else if (msg['status'] == 'uncertain' ||
                 msg['status'] == 'conflict') {
               _failOutgoing(
