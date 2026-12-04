@@ -1681,6 +1681,8 @@ class _ChatScreenState extends State<_ChatScreen> {
                             onReadAloud: provider.replaySpeak,
                             onReportAiResponse: provider.reportAiResponse,
                             onReportError: provider.reportError,
+                            onRetryConnection:
+                                provider.retryAfterConnectionFailure,
                             rawMode: provider.rawMode,
                             rawItems: provider.rawItems,
                             subagentTasks: provider.subagentTasks,

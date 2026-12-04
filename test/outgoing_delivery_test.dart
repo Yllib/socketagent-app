@@ -125,6 +125,50 @@ void main() {
       expect(provider.pendingOutgoing.map((r) => r.id), contains(held.id));
     }, onClientMessage: received.add);
   });
+  // A dropped network once read as an expired sign-in. The connection card
+  // now offers Try again, which messages the chat once the network is back.
+  test('a connection error card can send the chat a retry', () async {
+    final received = <Map<String, dynamic>>[];
+    await withSession((provider, send) async {
+      final now = DateTime.now().toUtc().toIso8601String();
+      await send({
+        'type': 'session_list',
+        'sessions': [
+          {
+            'id': 'shared-session',
+            'backend': 'claude',
+            'title': 'Chat',
+            'messagePreview': '',
+            'cwd': '/tmp',
+            'createdAt': now,
+            'lastActive': now,
+          },
+        ],
+      });
+      await send({
+        'type': 'error',
+        'message': "Claude can't reach Anthropic.",
+        'retryable': true,
+      });
+      await send({'type': 'error', 'message': 'Something else broke.'});
+      final errors = provider.messages
+          .where((m) => m.type == MessageType.error)
+          .toList();
+      expect(errors.map((m) => m.retrySessionId), ['shared-session', null]);
+
+      for (var i = 0; i < 50 && provider.sessions.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(
+        await provider.retryAfterConnectionFailure('shared-session'),
+        isTrue,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      final prompt = received.lastWhere((m) => m['type'] == 'prompt');
+      expect(prompt['sessionId'], 'shared-session');
+      expect(prompt['text'], startsWith('Try again.'));
+    }, onClientMessage: received.add);
+  });
   test('a failure the session already explained adds no second card', () async {
     await withSession((provider, send) async {
       int errorCards() =>

@@ -146,6 +146,10 @@ class ChatMessage {
   /// reported. Errors replayed from server history have none.
   final TracedError? trace;
 
+  /// Set on an error row for a computer that could not reach its provider.
+  /// The row offers Try again, which sends this chat a message to pick up.
+  final String? retrySessionId;
+
   ChatMessage({
     required this.id,
     required this.sender,
@@ -192,6 +196,7 @@ class ChatMessage {
     this.uploadProgress,
     this.uploadFileName,
     this.trace,
+    this.retrySessionId,
   });
 
   factory ChatMessage.userText(String text) {
@@ -426,7 +431,11 @@ class ChatMessage {
     );
   }
 
-  factory ChatMessage.error(String message, {TracedError? trace}) {
+  factory ChatMessage.error(
+    String message, {
+    TracedError? trace,
+    String? retrySessionId,
+  }) {
     return ChatMessage(
       id: 'error_${DateTime.now().microsecondsSinceEpoch}',
       sender: MessageSender.system,
@@ -434,6 +443,7 @@ class ChatMessage {
       timestamp: DateTime.now(),
       textContent: message,
       trace: trace,
+      retrySessionId: retrySessionId,
     );
   }
 

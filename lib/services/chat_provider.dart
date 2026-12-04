@@ -4874,9 +4874,11 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     String message, {
     String? serverId,
     String? sessionId,
+    String? retrySessionId,
   }) => ChatMessage.error(
     message,
     trace: traceError(kind, message, serverId: serverId, sessionId: sessionId),
+    retrySessionId: retrySessionId,
   );
 
   /// Sends a traced error to the SocketAgent relay. Only the user's Report
@@ -7523,11 +7525,16 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
             _initialHistoryTimeout?.cancel();
             _initialHistoryTimeout = null;
           }
+          final errorSessionId = msg['sessionId']?.toString() ?? '';
           final errorMessage = _errorRow(
             'server_error',
             msg['message']?.toString() ?? 'Unknown error',
             serverId: serverId,
             sessionId: msg['sessionId']?.toString(),
+            retrySessionId:
+                msg['retryable'] == true && errorSessionId.isNotEmpty
+                ? errorSessionId
+                : null,
           );
           applyTranscriptPosition(errorMessage, msg);
           _messages.add(errorMessage);
@@ -7535,7 +7542,6 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
             msg['message']?.toString() ?? 'Unknown error',
             serverId,
           );
-          final errorSessionId = msg['sessionId']?.toString() ?? '';
           // Unscoped errors are frequently produced by file, settings, auth,
           // or history operations. They are not evidence that the visible
           // agent run stopped. Prompt failures have their own correlated event.
@@ -14236,7 +14242,17 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
 
       switch (role) {
         case 'error':
-          if (content.isNotEmpty) loaded.add(ChatMessage.error(content));
+          if (content.isNotEmpty) {
+            final retrySessionId = historySessionId ?? _activeSessionId;
+            loaded.add(
+              ChatMessage.error(
+                content,
+                retrySessionId: entry['retryable'] == true
+                    ? retrySessionId
+                    : null,
+              ),
+            );
+          }
           break;
         case 'user':
           final prompt = _parseUserPrompt(content);
@@ -16160,6 +16176,14 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     return true;
   }
 
+  /// Answers Try again on a connection error card: tells the chat to pick
+  /// up the turn that failed.
+  Future<bool> retryAfterConnectionFailure(String sessionId) => sendToSession(
+    sessionId,
+    "Try again. The last turn failed because this computer couldn't reach "
+    'the provider.',
+  );
+
   /// Sends [text] as the user's message to [sessionId], which need not be
   /// the open chat. It goes through the outbox like a typed message, so it
   /// survives a restart and waits for an offline computer. False when the
@@ -16167,7 +16191,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   Future<bool> sendToSession(String sessionId, String text) async {
     final session = sessions.where((s) => s.id == sessionId).firstOrNull;
     if (session == null || text.trim().isEmpty) return false;
-    final id = 'board_${DateTime.now().microsecondsSinceEpoch}';
+    final id = 'send_${DateTime.now().microsecondsSinceEpoch}';
     final request = OutgoingRequest(
       id: id,
       serverId: session.serverId,
@@ -16187,7 +16211,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     } catch (error) {
       outgoingQueueError = traceError(
         'outbox_stage',
-        'Board answers not saved for sending: $error',
+        'Message not saved for sending: $error',
         serverId: session.serverId,
         sessionId: sessionId,
       );

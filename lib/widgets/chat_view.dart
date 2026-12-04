@@ -116,6 +116,10 @@ class ChatView extends StatefulWidget {
 
   /// Sends a traced error to SocketAgent after the user confirms.
   final Future<String?> Function(TracedError trace)? onReportError;
+
+  /// Try again on a connection error card. Resolves false when the message
+  /// could not be queued.
+  final Future<bool> Function(String sessionId)? onRetryConnection;
   final bool rawMode;
   final List<SdkItem> rawItems;
   // For SubAgentCard: tracked subagent tasks and full message list for child lookup
@@ -168,6 +172,7 @@ class ChatView extends StatefulWidget {
     this.onReadAloud,
     this.onReportAiResponse,
     this.onReportError,
+    this.onRetryConnection,
     this.rawMode = false,
     this.rawItems = const [],
     this.subagentTasks = const {},
@@ -2464,18 +2469,55 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: switch (msg.trace) {
-              null => _buildErrorText(msg.textContent),
-              final trace => Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildErrorText(msg.textContent),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildErrorText(msg.textContent),
+                if (msg.trace case final trace?)
                   ErrorTraceRow(trace: trace, onReport: widget.onReportError),
-                ],
-              ),
-            },
+                ?_errorRetry(msg),
+              ],
+            ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// The Try again button on a connection error card, or null when the card
+  /// has none. It turns into "Sent" once the message is queued.
+  Widget? _errorRetry(ChatMessage msg) {
+    final sessionId = msg.retrySessionId;
+    final onRetry = widget.onRetryConnection;
+    if (sessionId == null || onRetry == null) return null;
+    if (msg.answered) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(
+          'Sent',
+          style: TextStyle(color: context.palette.textMuted, fontSize: 13),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: OutlinedButton(
+        onPressed: () async {
+          final messenger = ScaffoldMessenger.of(context);
+          if (await onRetry(sessionId)) {
+            if (mounted) setState(() => msg.answered = true);
+          } else {
+            messenger.showSnackBar(
+              const SnackBar(content: Text('Could not queue the message')),
+            );
+          }
+        },
+        style: OutlinedButton.styleFrom(
+          foregroundColor: Colors.white,
+          side: BorderSide(color: context.palette.textMuted),
+          visualDensity: VisualDensity.compact,
+        ),
+        child: const Text('Try again'),
       ),
     );
   }
