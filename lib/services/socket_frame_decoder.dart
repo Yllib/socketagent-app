@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import '../models/browser_frame_wire.dart';
 import '../models/file_download_frame.dart';
 import 'nacl_cipher.dart';
+import 'package:app/platform/json_inflate.dart';
 import 'package:app/platform/off_main.dart';
 
 /// [nonce] is the opened frame's nonce, for the session replay check. Null
@@ -15,6 +16,15 @@ typedef DecodedSocketFrame = ({
 
 /// Frames at least this large are parsed off the UI isolate.
 const _largeFrameBytes = 32 * 1024;
+
+/// 'Z' records arrive deflated about five times, so a smaller one already
+/// holds a large message.
+const _largeCompressedFrameBytes = 8 * 1024;
+
+// The first byte of a JSON record. Keep in sync with the server's
+// json-record-wire.ts.
+const _jsonMarker = 0x4A; // 'J'
+const _compressedJsonMarker = 0x5A; // 'Z'
 
 /// Decrypts and parses one socket frame. Native decryption is fast enough to
 /// run inline, so only parsing a large JSON frame such as a history page moves
@@ -41,8 +51,12 @@ Future<DecodedSocketFrame?> decodeSocketFrame(
   final opened = _open(frame, cipher, encryptedBinary);
   if (opened == null) return null;
   final (:body, :encrypted, :nonce) = opened;
-  final json = body is String || (body is Uint8List && body.first == 0x4A);
-  if (large && json) return runOffMain(() => _parse(body, encrypted, nonce));
+  final marker = body is Uint8List ? body.first : null;
+  final json = body is String || marker == _jsonMarker;
+  final compressed = marker == _compressedJsonMarker;
+  if ((large && json) || (compressed && size >= _largeCompressedFrameBytes)) {
+    return runOffMain(() => _parse(body, encrypted, nonce));
+  }
   return _parse(body, encrypted, nonce);
 }
 
@@ -93,8 +107,11 @@ DecodedSocketFrame? _parse(Object body, bool encrypted, Uint8List? nonce) {
   final Map<String, dynamic>? message = switch (body) {
     String text => jsonDecode(text) as Map<String, dynamic>,
     Uint8List bytes => switch (bytes[0]) {
-      0x4A => // 'J', the JSON wire marker
+      _jsonMarker =>
         jsonDecode(utf8.decode(Uint8List.sublistView(bytes, 1)))
+            as Map<String, dynamic>,
+      _compressedJsonMarker =>
+        jsonDecode(inflateJson(Uint8List.sublistView(bytes, 1)))
             as Map<String, dynamic>,
       binaryBrowserFrameMarker => decodeBinaryBrowserFrame(bytes),
       _ => decodeBinaryFileDownloadFrame(bytes),

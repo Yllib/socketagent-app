@@ -13,6 +13,7 @@ import 'socket_frame_decoder.dart';
 import 'transport_v2.dart';
 import '../models/browser_frame_wire.dart';
 import 'package:app/platform/app_platform.dart';
+import 'package:app/platform/json_inflate.dart';
 
 enum ConnectionStatus { disconnected, connecting, connected, error }
 
@@ -763,6 +764,7 @@ class WebSocketService {
   /// old transport and message 1 carries it on v2.
   static const Map<String, Object> _clientCapabilities = {
     'binaryEnvelope': true,
+    if (canInflateJson) 'compressedJsonVersion': 1,
     'binaryFileDownloadVersion': binaryFileDownloadVersion,
     'binaryBrowserFrameVersion': binaryBrowserFrameVersion,
     'transportLaneVersion': transportLaneVersion,

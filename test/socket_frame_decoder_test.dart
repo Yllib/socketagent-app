@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:app/services/nacl_cipher.dart';
 import 'package:app/services/socket_frame_decoder.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -93,6 +94,34 @@ void main() {
           decodeSocketFrame(frame, cipher: receiver, encryptedBinary: true),
           throwsA(anything),
         );
+      },
+    );
+
+    // The computer deflates large JSON before sealing it as a 'Z' record.
+    test(
+      '$cipherName: deflated JSON records open to the same message',
+      () async {
+        for (final message in [
+          {'type': 'session_list', 'n': 1},
+          history,
+        ]) {
+          final deflated = zlib.encode(utf8.encode(jsonEncode(message)));
+          final encrypted = sender.encrypt(
+            Uint8List.fromList([0x5A, ...deflated]),
+          );
+          final frame = Uint8List.fromList([
+            ...encrypted.nonce,
+            ...encrypted.cipherText,
+          ]);
+          expect(
+            (await decodeSocketFrame(
+              frame,
+              cipher: receiver,
+              encryptedBinary: true,
+            ))?.message,
+            message,
+          );
+        }
       },
     );
   }
