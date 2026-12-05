@@ -4453,7 +4453,11 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     // An already transmitted operation may have started. Discard only stops
     // retrying delivery; Stop remains the control for running work.
     _forgetOutgoing(id);
-    _messages.removeWhere((m) => m.id == id && m.isPending);
+    // A bubble the computer acknowledged but never saved is no longer
+    // pending, yet has no transcript row to replace it.
+    _messages.removeWhere(
+      (m) => m.id == id && (m.isPending || m.sessionSeq == null),
+    );
     _pendingLocalUserMessageIds.remove(id);
     notifyListeners();
     // Discarded means gone, queued secret values included, before returning.

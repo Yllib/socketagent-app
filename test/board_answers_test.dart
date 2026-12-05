@@ -1,10 +1,12 @@
 // Answers saved on board cards: they wait on the card until the user sends
 // them, and each chat gets one message with all of its answers.
+import 'package:app/models/message.dart';
 import 'package:app/models/project_board.dart';
 import 'package:app/models/session_projects.dart';
 import 'package:app/screens/boards/board_view.dart';
 import 'package:app/services/board_store.dart';
 import 'package:app/services/chat_provider.dart';
+import 'package:app/widgets/chat_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -269,5 +271,54 @@ void main() {
       expect(replyOf('c_ship')?.sent, isTrue);
       expect(replyOf('c_notes')?.sent, isTrue);
     });
+  });
+
+  testWidgets('board answers the computer never saved can be removed', (
+    tester,
+  ) async {
+    final at = DateTime(2026, 12, 3);
+    final message = ChatMessage(
+      id: 'board_1',
+      sender: MessageSender.user,
+      type: MessageType.text,
+      timestamp: at,
+      textContent: boardAnswersMessage('Wakespeed', [
+        _card(
+          'c_1',
+          'Website price',
+          const CardAsk(AskKind.send, 'Send this reply?'),
+          reply: CardReply(text: '', at: at, approved: true),
+        ),
+      ]),
+      delivery: MessageDelivery.failed,
+    );
+    final removed = <String>[];
+    Future<void> show() => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ChatView(
+            messages: [message],
+            isProcessing: false,
+            followLatest: false,
+            todos: const [],
+            onAnswer: (_, _) {},
+            onSecureInputSubmit: (_, _) {},
+            onSecureInputUseStored: (_, _) {},
+            onSecureInputCancel: (_) {},
+            onRemoveUndelivered: (id) async => removed.add(id),
+          ),
+        ),
+      ),
+    );
+
+    await show();
+    expect(find.text('Not delivered'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('remove-undelivered-board_1')));
+    expect(removed, ['board_1']);
+
+    // Once the transcript holds it, it was delivered after all.
+    message.sessionSeq = 42;
+    await show();
+    expect(find.text('Not delivered'), findsNothing);
   });
 }

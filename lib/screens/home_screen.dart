@@ -1678,6 +1678,7 @@ class _ChatScreenState extends State<_ChatScreen> {
                               provider.saveDraft(text.trim());
                               _focusNode.requestFocus();
                             },
+                            onRemoveUndelivered: provider.discardOutgoing,
                             onReadAloud: provider.replaySpeak,
                             onReportAiResponse: provider.reportAiResponse,
                             onReportError: provider.reportError,

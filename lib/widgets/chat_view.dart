@@ -107,6 +107,10 @@ class ChatView extends StatefulWidget {
   final void Function(String uuid, {bool rewindFiles})? onRewindConversation;
   final void Function(String uuid)? onBranch;
   final void Function(String messageId)? onRetractQueuedMessage;
+
+  /// Remove on a message that was not delivered: stops trying to send it and
+  /// takes it out of the chat.
+  final Future<void> Function(String messageId)? onRemoveUndelivered;
   final ValueChanged<String>? onReadAloud;
   final Future<String?> Function(
     ChatMessage message,
@@ -169,6 +173,7 @@ class ChatView extends StatefulWidget {
     this.onRewindConversation,
     this.onBranch,
     this.onRetractQueuedMessage,
+    this.onRemoveUndelivered,
     this.onReadAloud,
     this.onReportAiResponse,
     this.onReportError,
@@ -1717,21 +1722,27 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
               answers: answers,
               serverId: widget.serverId,
             );
-            return _timestampRowKeys.contains(rowKey)
-                ? TimestampedChatCard(timestamp: msg.timestamp, child: card)
-                : card;
+            return _withUndeliveredRow(
+              msg,
+              _timestampRowKeys.contains(rowKey)
+                  ? TimestampedChatCard(timestamp: msg.timestamp, child: card)
+                  : card,
+            );
           }
         }
-        return MessageBubble(
-          message: msg,
-          showTimestamp: _timestampRowKeys.contains(rowKey),
-          sourceServerId: widget.serverId,
-          onRewindConversation: widget.onRewindConversation,
-          codexRewind: widget.codexRewind,
-          onBranch: widget.onBranch,
-          onRetractPending: widget.onRetractQueuedMessage,
-          onReadAloud: widget.onReadAloud,
-          onReport: widget.onReportAiResponse,
+        return _withUndeliveredRow(
+          msg,
+          MessageBubble(
+            message: msg,
+            showTimestamp: _timestampRowKeys.contains(rowKey),
+            sourceServerId: widget.serverId,
+            onRewindConversation: widget.onRewindConversation,
+            codexRewind: widget.codexRewind,
+            onBranch: widget.onBranch,
+            onRetractPending: widget.onRetractQueuedMessage,
+            onReadAloud: widget.onReadAloud,
+            onReport: widget.onReportAiResponse,
+          ),
         );
       case MessageType.toolCall:
         if (msg.toolName == 'Workflow') {
@@ -2486,6 +2497,49 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
 
   /// The Try again button on a connection error card, or null when the card
   /// has none. It turns into "Sent" once the message is queued.
+  /// [card] with a Not delivered line under it when [msg] is a prompt the
+  /// computer never saved. The transcript has no row for it, so without
+  /// Remove it would stay in the chat for as long as this device keeps it.
+  Widget _withUndeliveredRow(ChatMessage msg, Widget card) {
+    final onRemove = widget.onRemoveUndelivered;
+    if (onRemove == null ||
+        msg.sender != MessageSender.user ||
+        msg.delivery != MessageDelivery.failed ||
+        msg.uuid != null ||
+        msg.sessionSeq != null) {
+      return card;
+    }
+    final error = Theme.of(context).colorScheme.error;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        card,
+        Padding(
+          padding: const EdgeInsets.only(right: 12),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.error_outline, size: 14, color: error),
+              const SizedBox(width: 4),
+              Text(
+                'Not delivered',
+                style: TextStyle(color: error, fontSize: 13),
+              ),
+              TextButton(
+                key: Key('remove-undelivered-${msg.id}'),
+                onPressed: () => onRemove(msg.id),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+                child: const Text('Remove'),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget? _errorRetry(ChatMessage msg) {
     final sessionId = msg.retrySessionId;
     final onRetry = widget.onRetryConnection;
