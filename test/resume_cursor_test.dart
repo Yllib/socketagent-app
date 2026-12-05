@@ -57,6 +57,27 @@ void main() {
     expect(cursor.entryRevisions.length, 500);
     expect(cursor.entryRevisions.first, [301, 1]);
     expect(cursor.entryRevisions.last, [800, 1]);
+    expect(cursor.olderRevisions, isEmpty);
+  });
+
+  test('revised entries older than the cursor are listed by revision', () {
+    final snapshot = <String, dynamic>{
+      'offset': 0,
+      'messages': [
+        for (var seq = 1; seq <= 800; seq++)
+          entry(seq, revision: seq == 40 ? 3 : (seq == 700 ? 2 : 1)),
+      ],
+    };
+    final cursor = cache.resumeCursor(snapshot, maxEntries: 500)!;
+    // Only revised cards can be resent from before the cursor; the newest
+    // 500 are already listed one by one.
+    expect(cursor.olderRevisions, [
+      [40, 3],
+    ]);
+    expect(cursor.entryRevisions.firstWhere((pair) => pair[0] == 700), [
+      700,
+      2,
+    ]);
   });
 
   test('entries without an identity or revision disable the cursor', () {

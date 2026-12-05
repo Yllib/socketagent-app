@@ -4253,6 +4253,8 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       if (cursor != null) ...{
         'knownEntryRevisions': cursor.entryRevisions,
         'knownEntryIdentityDigest': cursor.identityDigest,
+        if (cursor.olderRevisions.isNotEmpty)
+          'knownOlderRevisions': cursor.olderRevisions,
       },
     };
   }

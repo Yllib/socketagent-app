@@ -337,15 +337,29 @@ class SessionTranscriptCache {
   /// event (run boundaries, notifications, task states) leave gaps in the
   /// cache; listing what is held, rather than a count, lets the server fill
   /// them instead of resending the whole page.
-  ({List<List<int>> entryRevisions, String identityDigest})? resumeCursor(
-    Map<String, dynamic>? snapshot, {
-    int maxEntries = 500,
-  }) {
+  ///
+  /// [olderRevisions] lists the revised entries (revision above 1) cached
+  /// before those, so the server resends an older card only when its stored
+  /// revision is newer than the one held here.
+  ({
+    List<List<int>> entryRevisions,
+    String identityDigest,
+    List<List<int>> olderRevisions,
+  })?
+  resumeCursor(Map<String, dynamic>? snapshot, {int maxEntries = 500}) {
     if (resumeCheckpoint(snapshot) == null) return null;
     final messages = snapshot!['messages'] as List;
     final start = messages.length > maxEntries
         ? messages.length - maxEntries
         : 0;
+    final older = <List<int>>[];
+    for (final entry in messages.take(start)) {
+      final sequence = (entry['sessionSeq'] as num?)?.toInt();
+      final revision = (entry['revision'] as num?)?.toInt();
+      if (sequence != null && revision != null && revision > 1) {
+        older.add([sequence, revision]);
+      }
+    }
     final pairs = <List<int>>[];
     final identity = StringBuffer();
     for (final entry in messages.skip(start)) {
@@ -367,6 +381,7 @@ class SessionTranscriptCache {
       identityDigest: sha256
           .convert(utf8.encode(identity.toString()))
           .toString(),
+      olderRevisions: older,
     );
   }
 
