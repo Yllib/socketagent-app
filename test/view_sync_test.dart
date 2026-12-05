@@ -62,6 +62,96 @@ void main() {
     },
   );
 
+  // The session list comes as one row per session, so a change sends only
+  // the sessions it touched, and saved rows carry over an app restart.
+  test('a row-backed value view folds patches and resumes from saved rows', () {
+    Map<String, dynamic> session(String id, int revision) => {
+      'id': id,
+      'entryId': id,
+      'revision': revision,
+    };
+    List<Object?> ids(Map<String, Map<String, dynamic>>? values) => [
+      for (final row in values!['sessions']!['sessions'] as List)
+        (row as Map)['id'],
+    ];
+
+    final sync = ViewSync(const ['sessions'], rowViews: const {'sessions'});
+    expect((sync.resetMessage()['add'] as List).single, {
+      'queryId': 1,
+      'view': 'sessions',
+      'args': {'rows': true},
+    });
+    final first = sync.apply(
+      transition(0, [
+        {
+          'queryId': 1,
+          'hash': 'h1',
+          'meta': <String, dynamic>{},
+          'upsert': [session('a', 1), session('b', 1)],
+          'remove': <String>[],
+          'full': true,
+        },
+      ]),
+    );
+    expect(ids(first?.values), ['a', 'b']);
+    final patched = sync.apply({
+      ...transition(1, [
+        {
+          'queryId': 1,
+          'hash': 'h2',
+          'meta': <String, dynamic>{},
+          'upsert': [session('c', 1)],
+          'remove': ['a'],
+        },
+      ]),
+    });
+    expect(ids(patched?.values), ['b', 'c']);
+
+    final held = sync.heldRows('sessions')!;
+    final restarted = ViewSync(const ['sessions'], rowViews: const {'sessions'})
+      ..seedRows('sessions', held.hash, held.rows);
+    expect((restarted.resetMessage()['add'] as List).single['knownHash'], 'h2');
+    final confirmed = restarted.apply(
+      transition(0, [
+        {'queryId': 1, 'hash': 'h2'},
+      ]),
+    );
+    expect(ids(confirmed?.values), ['b', 'c']);
+
+    // A server that no longer knows that hash sends every row as full.
+    final full = restarted.apply(
+      transition(1, [
+        {
+          'queryId': 1,
+          'hash': 'h3',
+          'meta': <String, dynamic>{},
+          'upsert': [session('d', 1)],
+          'remove': <String>[],
+          'full': true,
+        },
+      ]),
+    );
+    expect(ids(full?.values), ['d']);
+
+    // An older server answers with the whole value.
+    final value = {
+      'sessions': [
+        {'id': 'e'},
+      ],
+    };
+    expect(
+      restarted
+          .apply(
+            transition(2, [
+              {'queryId': 1, 'hash': 'v1', 'value': value},
+            ]),
+          )
+          ?.values,
+      {'sessions': value},
+    );
+    expect(restarted.heldRows('sessions'), isNull);
+  });
+
   test('a gap in the chain asks for a reset', () {
     final sync = ViewSync(const ['sessions']);
     sync.resetMessage();

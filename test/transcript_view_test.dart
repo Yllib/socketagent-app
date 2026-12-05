@@ -40,6 +40,14 @@ void main() {
         'backends': ['claude'],
         'views': {'version': 2},
       });
+      // The first subscription waits for the session rows saved on disk.
+      for (
+        var i = 0;
+        i < 50 && !sent.any((m) => m['type'] == 'view_set');
+        i++
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
       final reset = sent.lastWhere((m) => m['type'] == 'view_set');
       final query = (reset['add'] as List).cast<Map>().firstWhere(
         (q) => q['view'] == 'transcript',

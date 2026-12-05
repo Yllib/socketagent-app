@@ -15,11 +15,18 @@
 /// Value views (session list, status) are fixed for the connection. The
 /// transcript view follows the open session through [watchTranscript] and
 /// arrives as row patches, which this class folds into a row store.
+///
+/// A view in [rowViews] asks for rows, so a change sends only the rows it
+/// touched. It still shows as a value, `{view: [rows]}`. A server that
+/// predates rows ignores the ask and sends the whole value as before.
 class ViewSync {
-  ViewSync(this.views, {this.transcripts = false});
+  ViewSync(this.views, {this.transcripts = false, this.rowViews = const {}});
 
   /// Value view names. Their query IDs are their positions + 1.
   final List<String> views;
+
+  /// Value views to ask for as rows.
+  final Set<String> rowViews;
 
   /// Whether the server has the transcript view (views version 2).
   final bool transcripts;
@@ -29,6 +36,9 @@ class ViewSync {
   int _resetVersion = 0;
   final Map<String, String> _hashes = {};
   final Map<String, Map<String, dynamic>> _values = {};
+
+  /// Rows of each [rowViews] view the server sent as rows, by entry ID.
+  final Map<String, Map<String, Map<String, dynamic>>> _viewRows = {};
 
   String? _transcriptSessionId;
   int? _transcriptQueryId;
@@ -53,7 +63,14 @@ class ViewSync {
       'reason': ?reason,
       'add': [
         for (var i = 0; i < views.length; i++)
-          {'queryId': i + 1, 'view': views[i], 'knownHash': ?_hashes[views[i]]},
+          {
+            'queryId': i + 1,
+            'view': views[i],
+            'args': ?(rowViews.contains(views[i])
+                ? const {'rows': true}
+                : null),
+            'knownHash': ?_hashes[views[i]],
+          },
         if (_transcriptSessionId case final String sessionId)
           _transcriptQuery(sessionId),
       ],
@@ -133,8 +150,11 @@ class ViewSync {
       final view = views[queryId - 1];
       final hash = update['hash'];
       final value = update['value'];
-      if (value is Map) {
+      if (update['meta'] is Map && rowViews.contains(view)) {
+        values[view] = _applyViewRows(view, update);
+      } else if (value is Map) {
         final copy = Map<String, dynamic>.from(value);
+        _viewRows.remove(view);
         _values[view] = copy;
         if (hash is String) _hashes[view] = hash;
         values[view] = copy;
@@ -152,6 +172,56 @@ class ViewSync {
       }
     }
     return ViewSyncResult(values, transcript);
+  }
+
+  /// Folds a row patch of a [rowViews] view into its rows and returns the
+  /// value to show.
+  Map<String, dynamic> _applyViewRows(
+    String view,
+    Map<dynamic, dynamic> update,
+  ) {
+    final rows = _viewRows.putIfAbsent(view, () => {});
+    if (update['full'] == true) rows.clear();
+    final removed = update['remove'];
+    if (removed is List) {
+      for (final entryId in removed) {
+        rows.remove(entryId.toString());
+      }
+    }
+    final upserts = update['upsert'];
+    if (upserts is List) {
+      for (final row in upserts.whereType<Map>()) {
+        final entryId = row['entryId'];
+        if (entryId is String) rows[entryId] = Map<String, dynamic>.from(row);
+      }
+    }
+    final hash = update['hash'];
+    if (hash is String) _hashes[view] = hash;
+    final value = {view: rows.values.toList()};
+    _values[view] = value;
+    return value;
+  }
+
+  /// The rows of [view] and their hash, to keep across app restarts. Null
+  /// when the server sent it as a whole value.
+  ({String hash, List<Map<String, dynamic>> rows})? heldRows(String view) {
+    final rows = _viewRows[view];
+    final hash = _hashes[view];
+    if (rows == null || hash == null) return null;
+    return (hash: hash, rows: rows.values.toList());
+  }
+
+  /// Starts [view] from rows kept by [heldRows] in an earlier run. The next
+  /// reset names them by hash, and the server sends only what changed since.
+  void seedRows(String view, String hash, List<Map<String, dynamic>> rows) {
+    if (!rowViews.contains(view) || _hashes.containsKey(view)) return;
+    final held = {
+      for (final row in rows)
+        if (row['entryId'] case final String entryId) entryId: row,
+    };
+    _viewRows[view] = held;
+    _hashes[view] = hash;
+    _values[view] = {view: held.values.toList()};
   }
 
   /// Folds one row-view update into the store. False when the server

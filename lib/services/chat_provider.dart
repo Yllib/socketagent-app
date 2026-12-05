@@ -740,6 +740,13 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   final Map<String, List<PendingSecretAttachment>> _sessionSecretDrafts = {};
   final _fileDraftStore = BackgroundJsonStore('session-file-drafts-v1');
   final _sessionListStore = BackgroundJsonStore('session-lists-v1');
+
+  /// Each server's session list rows as its view sent them, with their hash,
+  /// so the first reconnect after a restart gets only what changed.
+  final _sessionRowsStore = BackgroundJsonStore('session-rows-v1');
+  Future<Map<String, dynamic>?>? _sessionRowsLoad;
+  Timer? _sessionRowsSaveTimer;
+  final Map<String, String> _savedSessionRowHashes = {};
   final _sessionSettingsStore = BackgroundJsonStore('session-settings-v1');
   // Server and session keys for supervisors whose own agent is idle while
   // delegated agents work, from each server's status_sync.
@@ -15846,12 +15853,78 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       _viewSyncs.remove(serverId);
       return;
     }
-    final sync = existing != null && existing.transcripts == (version >= 2)
+    final reuse = existing != null && existing.transcripts == (version >= 2);
+    final sync = reuse
         ? existing
-        : ViewSync(const ['sessions', 'status'], transcripts: version >= 2);
+        : ViewSync(
+            const ['sessions', 'status'],
+            transcripts: version >= 2,
+            rowViews: const {'sessions'},
+          );
     _viewSyncs[serverId] = sync;
     sync.watchTranscript(_transcriptViewSessionFor(serverId));
-    _connMgr.sendToServer(serverId, sync.resetMessage('capabilities'));
+    if (reuse) {
+      _connMgr.sendToServer(serverId, sync.resetMessage('capabilities'));
+      return;
+    }
+    unawaited(
+      _seedSessionRows(serverId, sync).whenComplete(() {
+        if (_outgoingDisposed || _viewSyncs[serverId] != sync) return;
+        _connMgr.sendToServer(serverId, sync.resetMessage('capabilities'));
+      }),
+    );
+  }
+
+  /// Starts a new view client from the session rows saved in an earlier run.
+  Future<void> _seedSessionRows(String serverId, ViewSync sync) async {
+    try {
+      final saved = await (_sessionRowsLoad ??= _sessionRowsStore.load());
+      final entry = saved?[serverId];
+      if (entry is! Map) return;
+      final hash = entry['hash'];
+      final rows = entry['rows'];
+      if (hash is! String || rows is! List) return;
+      sync.seedRows('sessions', hash, [
+        for (final row in rows.whereType<Map>()) Map<String, dynamic>.from(row),
+      ]);
+      _savedSessionRowHashes[serverId] = hash;
+    } catch (e) {
+      debugPrint('[Sessions] Failed to load saved session rows: $e');
+    }
+  }
+
+  void _saveSessionRowsSoon() {
+    _sessionRowsSaveTimer ??= Timer(const Duration(seconds: 2), () {
+      _sessionRowsSaveTimer = null;
+      unawaited(_saveSessionRows());
+    });
+  }
+
+  /// Saves each server's session rows when their hash moved since the last
+  /// save. Servers no longer configured are dropped.
+  Future<void> _saveSessionRows() async {
+    try {
+      final saved = await (_sessionRowsLoad ??= _sessionRowsStore.load());
+      var changed = false;
+      final payload = <String, dynamic>{};
+      for (final config in _serverConfigs) {
+        final held = _viewSyncs[config.id]?.heldRows('sessions');
+        if (held == null) {
+          if (saved?[config.id] case final Object kept) {
+            payload[config.id] = kept;
+          }
+          continue;
+        }
+        payload[config.id] = {'hash': held.hash, 'rows': held.rows};
+        if (_savedSessionRowHashes[config.id] != held.hash) changed = true;
+        _savedSessionRowHashes[config.id] = held.hash;
+      }
+      if (!changed) return;
+      _sessionRowsLoad = Future.value(payload);
+      await _sessionRowsStore.save(payload);
+    } catch (e) {
+      debugPrint('[Sessions] Failed to save session rows: $e');
+    }
   }
 
   /// The session whose transcript [serverId]'s view should follow.
@@ -15884,6 +15957,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (changed.values['sessions'] case final sessions?) {
       await _handleSessionList(sessions, serverId);
+      _saveSessionRowsSoon();
     }
     if (changed.values['status'] case final status?) {
       await _handleServerMessage({...status, 'type': 'status_sync'}, serverId);
@@ -22150,6 +22224,10 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void dispose() {
     if (_sessionCacheSaveTimer != null) unawaited(_saveSessionCache());
+    if (_sessionRowsSaveTimer case final timer?) {
+      timer.cancel();
+      unawaited(_saveSessionRows());
+    }
     _deviceAuthSub?.cancel();
     _pendingDeviceController.close();
     _appWideAccessController.close();
