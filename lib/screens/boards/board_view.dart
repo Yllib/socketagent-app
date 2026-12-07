@@ -21,22 +21,36 @@ const boardColumnsMinWidth = 760.0;
 /// Answers saved here wait on their cards until the user sends them: from
 /// a card, with Send all, or when leaving the board.
 class BoardScreen extends StatefulWidget {
-  const BoardScreen({super.key, required this.projectId, this.focusKind});
+  const BoardScreen({
+    super.key,
+    required this.projectId,
+    this.focusKind,
+    this.chatId,
+  });
 
   final String projectId;
 
   /// Opens with only this kind's sections expanded, such as Needs you.
   final StatusKind? focusKind;
 
-  /// Pushes [projectId]'s board. With cards waiting on the user, it opens
-  /// on those.
-  static Future<void> open(BuildContext context, String projectId) {
+  /// The chat the board was opened from. Every answer sent while this
+  /// board is open goes to it, whichever chat asked.
+  final String? chatId;
+
+  /// Pushes [projectId]'s board, opened from [chatId] when given. With
+  /// cards waiting on the user, it opens on those.
+  static Future<void> open(
+    BuildContext context,
+    String projectId, {
+    String? chatId,
+  }) {
     final needsYou = BoardStore.shared.needsYouCount(projectId) > 0;
     return Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => BoardScreen(
           projectId: projectId,
           focusKind: needsYou ? StatusKind.user : null,
+          chatId: chatId,
         ),
       ),
     );
@@ -48,6 +62,19 @@ class BoardScreen extends StatefulWidget {
 
 class _BoardScreenState extends State<BoardScreen> {
   final _openedAt = DateTime.now();
+  late final _entry = (projectId: widget.projectId, chatId: widget.chatId);
+
+  @override
+  void initState() {
+    super.initState();
+    BoardActions.openBoards.add(_entry);
+  }
+
+  @override
+  void dispose() {
+    BoardActions.openBoards.remove(_entry);
+    super.dispose();
+  }
 
   List<BoardCard> get _unsent =>
       BoardStore.shared.board(widget.projectId)?.unsentReplies ?? const [];
@@ -65,8 +92,8 @@ class _BoardScreenState extends State<BoardScreen> {
         title: Text(
           'Send ${unsent.length} answer${unsent.length == 1 ? '' : 's'}?',
         ),
-        content: const Text(
-          'Each chat that asked gets one message with all of its answers. '
+        content: Text(
+          '${widget.chatId == null ? 'Each chat that asked gets one message with all of its answers.' : 'They go to this chat in one message.'} '
           'Not now keeps them saved on the cards.',
         ),
         actions: [

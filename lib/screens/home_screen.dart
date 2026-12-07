@@ -1852,7 +1852,8 @@ class _ChatScreenState extends State<_ChatScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: InkWell(
               key: const Key('header-board'),
-              onTap: () => BoardScreen.open(context, projectId),
+              onTap: () =>
+                  BoardScreen.open(context, projectId, chatId: sessionId),
               borderRadius: BorderRadius.circular(8),
               child: Container(
                 height: 46,

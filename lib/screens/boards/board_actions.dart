@@ -23,6 +23,22 @@ class BoardActions {
 
   ProjectBoard? get board => store.board(projectId);
 
+  /// Open board screens and the chat each was opened from, newest last.
+  /// The board screen adds itself here while it is open.
+  static final openBoards = <({String projectId, String? chatId})>[];
+
+  /// The chat the newest open board of this project was opened from.
+  String? get openedFromChat => openBoards
+      .lastWhere(
+        (b) => b.projectId == projectId,
+        orElse: () => (projectId: projectId, chatId: null),
+      )
+      .chatId;
+
+  /// Where [card]'s answer goes: the chat the board was opened from, else
+  /// the chat that asked.
+  String? replyChat(BoardCard card) => openedFromChat ?? card.ask?.sessionId;
+
   ChatProvider get _provider => context.read<ChatProvider>();
 
   /// Chats filed in this project, most recent first.
@@ -83,16 +99,20 @@ class BoardActions {
     if (result != null) saveReply(card, result.reply);
   }
 
-  /// Sends the unsent answers among [cards] to the chats that asked, one
-  /// message per chat listing all of its cards, and marks them sent.
+  /// Sends the unsent answers among [cards], one message per chat listing
+  /// all of its cards, and marks them sent. See [replyChat] for where each
+  /// goes. Cards with no chat stay unsent and are named in the notice.
   Future<void> sendReplies(Iterable<BoardCard> cards) async {
     final provider = _provider;
     final shell = context.findAncestorStateOfType<MainShellScreenState>();
     final name = provider.sessionProjects.names[projectId] ?? 'project';
     final bySession = <String, List<BoardCard>>{};
-    for (final card in cards) {
-      final sessionId = card.ask?.sessionId;
-      if (card.replyUnsent && sessionId != null) {
+    final noChat = <String>[];
+    for (final card in cards.where((c) => c.replyUnsent)) {
+      final sessionId = replyChat(card);
+      if (sessionId == null) {
+        noChat.add(card.title);
+      } else {
         (bySession[sessionId] ??= []).add(card);
       }
     }
@@ -129,6 +149,9 @@ class BoardActions {
         if (notSent.isNotEmpty)
           'Not sent, the chat is not on a connected computer: '
               '${notSent.join(', ')}.',
+        if (noChat.isNotEmpty)
+          'Not sent, no chat asked these. Open the board from a chat to '
+              'send them there: ${noChat.join(', ')}.',
       ].join(' '),
     );
   }

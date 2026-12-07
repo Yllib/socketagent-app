@@ -569,7 +569,7 @@ class BoardReplyControls extends StatelessWidget {
           onPressed: () => unawaited(actions.editReply(card)),
           icon: Icon(Icons.edit_outlined, size: 17, color: p.textSecondary),
         ),
-        if (!reply.sent && ask.sessionId != null)
+        if (!reply.sent && actions.replyChat(card) != null)
           FilledButton.icon(
             key: Key('reply-send-${card.id}'),
             onPressed: () => unawaited(actions.sendReplies([card])),

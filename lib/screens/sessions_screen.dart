@@ -3074,7 +3074,9 @@ class _SessionsTabState extends State<SessionsTab> {
 
     switch (action) {
       case _SessionMenuAction.board:
-        if (projectId != null) await BoardScreen.open(context, projectId);
+        if (projectId != null) {
+          await BoardScreen.open(context, projectId, chatId: session.id);
+        }
       case _SessionMenuAction.pin:
         provider.toggleSessionPin(session.id);
       case _SessionMenuAction.project:

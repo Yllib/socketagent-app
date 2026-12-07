@@ -406,9 +406,8 @@ class BoardCard {
   /// newer app or server wrote.
   final Map<String, Object?> extra;
 
-  /// An answer saved in the app that hasn't gone to the chat that asked.
-  bool get replyUnsent =>
-      ask?.sessionId != null && reply != null && !reply!.sent;
+  /// An answer saved in the app that hasn't gone to a chat yet.
+  bool get replyUnsent => ask != null && reply != null && !reply!.sent;
 
   /// When the card reached its current status.
   DateTime get statusSince =>

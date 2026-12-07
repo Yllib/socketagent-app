@@ -1,5 +1,6 @@
 // Answers saved on board cards: they wait on the card until the user sends
-// them, and each chat gets one message with all of its answers.
+// them, and each chat gets one message with all of its answers. A board
+// opened from a chat sends them all to that chat.
 import 'package:app/models/message.dart';
 import 'package:app/models/project_board.dart';
 import 'package:app/models/session_projects.dart';
@@ -177,7 +178,7 @@ void main() {
 
     tearDown(unmockProviderChannels);
 
-    Future<void> openBoard(WidgetTester tester) async {
+    Future<void> openBoard(WidgetTester tester, {String? chatId}) async {
       tester.view.physicalSize = const Size(412, 1400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -187,7 +188,8 @@ void main() {
           child: MaterialApp(
             home: Builder(
               builder: (context) => TextButton(
-                onPressed: () => BoardScreen.open(context, 'p_app'),
+                onPressed: () =>
+                    BoardScreen.open(context, 'p_app', chatId: chatId),
                 child: const Text('open board'),
               ),
             ),
@@ -240,6 +242,49 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(find.text('open board'), findsOneWidget);
+    });
+
+    testWidgets('a board opened from a chat sends every answer there', (
+      tester,
+    ) async {
+      store.putCard(
+        'p_app',
+        _card(
+          'c_free',
+          'Pricing',
+          const CardAsk(AskKind.approve, 'Raise the price?'),
+        ),
+      );
+      await openBoard(tester, chatId: 's2');
+      await approve(tester, 'Ship 2.4', 'c_ship');
+      await approve(tester, 'Pricing', 'c_free');
+      await tester.tap(find.byKey(const Key('board-send-all')));
+      await tester.pumpAndSettle();
+      expect(provider.sent, hasLength(1));
+      expect(provider.sent.single.$1, 's2');
+      expect(provider.sent.single.$2, contains('(card c_ship)'));
+      expect(provider.sent.single.$2, contains('(card c_free)'));
+    });
+
+    testWidgets('an answer with no chat to go to stays unsent and says so', (
+      tester,
+    ) async {
+      store.putCard(
+        'p_app',
+        _card(
+          'c_free',
+          'Pricing',
+          const CardAsk(AskKind.approve, 'Raise the price?'),
+        ),
+      );
+      await openBoard(tester);
+      await approve(tester, 'Ship 2.4', 'c_ship');
+      await approve(tester, 'Pricing', 'c_free');
+      await tester.tap(find.byKey(const Key('board-send-all')));
+      await tester.pumpAndSettle();
+      expect(provider.sent.single.$1, 's1');
+      expect(replyOf('c_free')?.sent, isFalse);
+      expect(find.textContaining('no chat asked these'), findsOneWidget);
     });
 
     testWidgets('leaving asks; Not now keeps the answer saved, Send sends', (
