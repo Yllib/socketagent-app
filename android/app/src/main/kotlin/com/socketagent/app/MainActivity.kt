@@ -104,6 +104,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         moonshine = MoonshineRecognition(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
+        XrBridge(this, { this.flutterEngine }, flutterEngine.dartExecutor.binaryMessenger)
 
         wasAssistIntent = intent?.action == Intent.ACTION_ASSIST ||
                           intent?.action == Intent.ACTION_VOICE_COMMAND

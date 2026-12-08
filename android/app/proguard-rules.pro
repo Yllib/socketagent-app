@@ -23,3 +23,6 @@
 -keep class ai.moonshine.voice.TranscriberOption { *; }
 -keep class ai.moonshine.voice.WordTiming { *; }
 -keep class ai.moonshine.voice.SpeakerSpan { *; }
+
+# Android XR: the system provides these on XR devices (XrBridge.kt).
+-dontwarn com.android.extensions.xr.**

@@ -27,6 +27,10 @@
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:usesCleartextTraffic="true">
+        <!-- Android XR devices provide this; XrBridge.kt checks for it. -->
+        <uses-library
+            android:name="com.android.extensions.xr"
+            android:required="false" />
         <provider
             android:name="com.google.firebase.provider.FirebaseInitProvider"
             tools:node="remove" />

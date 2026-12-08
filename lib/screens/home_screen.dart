@@ -66,6 +66,7 @@ import 'boards/board_style.dart';
 import 'boards/board_view.dart' show BoardScreen;
 import 'package:app/platform/app_platform.dart';
 import '../models/agent_backend.dart';
+import '../widgets/xr_host.dart';
 
 /// One row of the context dialog, optionally opening onto its own rows.
 ///
@@ -1476,6 +1477,13 @@ class _ChatScreenState extends State<_ChatScreen> {
                       ),
                     ),
                     if (hasSession) _buildBoardButton(provider),
+                    XrMenuButton(
+                      projectId: provider.activeSessionId == null
+                          ? null
+                          : provider.sessionProjects.projectOf(
+                              provider.activeSessionId!,
+                            ),
+                    ),
                     if (provider.lastUsage != null)
                       _buildUsageIndicator(provider, provider.lastUsage!),
                     _buildConnectionIndicator(provider.activeSessionStatus),

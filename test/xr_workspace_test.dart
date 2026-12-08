@@ -1,0 +1,86 @@
+import 'dart:ui';
+
+import 'package:app/models/message.dart';
+import 'package:app/services/xr_workspace.dart';
+import 'package:app/widgets/xr_host.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Session _session(
+  String id, {
+  required DateTime lastActive,
+  bool running = false,
+  String? startedAt,
+}) => Session(
+  id: id,
+  title: id,
+  cwd: '/',
+  createdAt: lastActive,
+  lastActive: lastActive,
+  messagePreview: 'preview $id',
+  running: running,
+  activeStartedAt: startedAt,
+);
+
+void main() {
+  test('windows sit in a row to the right of the app window', () {
+    final layout = xrCanvasLayout(const Size(800, 600), [
+      XrWindow(kind: XrWindowKind.status, size: const Size(380, 640)),
+      XrWindow(kind: XrWindowKind.board, size: const Size(700, 500)),
+    ]);
+    expect(layout.rects['status'], const Rect.fromLTWH(800, 0, 380, 640));
+    expect(layout.rects['board'], const Rect.fromLTWH(1180, 0, 700, 500));
+    expect(layout.canvas, const Size(1880, 640));
+  });
+
+  test('a saved window keeps its size, pose and board', () {
+    final window = XrWindow(
+      kind: XrWindowKind.board,
+      size: const Size(700, 500),
+      pose: [0.5, 0, -0.1, 0, 0.1, 0, 0.99],
+      projectId: 'p1',
+    );
+    final back = XrWindow.fromJson(window.toJson())!;
+    expect(back.kind, XrWindowKind.board);
+    expect(back.size, const Size(700, 500));
+    expect(back.pose, window.pose);
+    expect(back.projectId, 'p1');
+    expect(XrWindow.fromJson({'kind': 'gone', 'width': 1, 'height': 1}), null);
+  });
+
+  test('the strip grows with sessions up to its row limit', () {
+    expect(xrStripSize(0).height, XrController.stripHeader + 44);
+    expect(xrStripSize(3).height, XrController.stripHeader + 3 * 44);
+    expect(xrStripSize(40).height, XrController.stripHeader + 6 * 44);
+  });
+
+  test('running sessions list first, then the most recent', () {
+    final now = DateTime(2026, 12, 8, 12);
+    final order = xrSessionOrder([
+      _session('old', lastActive: now.subtract(const Duration(hours: 2))),
+      _session('new', lastActive: now),
+      _session(
+        'running',
+        lastActive: now.subtract(const Duration(days: 1)),
+        running: true,
+      ),
+    ]);
+    expect(order.map((s) => s.id), ['running', 'new', 'old']);
+  });
+
+  test('a running session shows how long it has worked', () {
+    final now = DateTime.utc(2026, 12, 8, 12);
+    String line(Duration ago) => xrSessionLine(
+      _session(
+        'a',
+        lastActive: now,
+        running: true,
+        startedAt: now.subtract(ago).toIso8601String(),
+      ),
+      now,
+    );
+    expect(line(const Duration(seconds: 20)), 'Working');
+    expect(line(const Duration(minutes: 12)), 'Working 12m');
+    expect(line(const Duration(minutes: 75)), 'Working 1h 15m');
+    expect(xrSessionLine(_session('b', lastActive: now), now), 'preview b');
+  });
+}

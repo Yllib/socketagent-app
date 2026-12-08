@@ -32,6 +32,8 @@ import 'package:app/platform/app_platform.dart';
 import 'platform/browser_session.dart';
 import 'platform/web_keyboard.dart';
 import 'services/nacl_cipher.dart';
+import 'services/xr_workspace.dart';
+import 'widgets/xr_host.dart';
 
 /// Global notifier for assist intent events — HomeScreen listens to this
 final assistVoiceTrigger = ValueNotifier<int>(0);
@@ -81,6 +83,7 @@ Future<Widget> _initializeApp() async {
       );
     }
     if (AppPlatform.isAndroid) await PushNotificationService().initialize();
+    unawaited(XrController.shared.init());
     return ClaudeAssistantApp(chatProvider: chatProvider, themeMode: themeMode);
   } catch (_) {
     chatProvider.dispose();
@@ -191,9 +194,10 @@ class ClaudeAssistantApp extends StatelessWidget {
                       ),
                     ),
                   )
-                : body;
+                : XrHost(child: body);
           },
           debugShowCheckedModeBanner: false,
+          navigatorKey: appNavigatorKey,
           navigatorObservers: [routeObserver],
           theme: appTheme(brightness: Brightness.light),
           darkTheme: appTheme(),
