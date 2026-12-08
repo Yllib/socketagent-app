@@ -24,6 +24,48 @@ void main() {
     expect(scan.onPressed, isNotNull);
   });
 
+  testWidgets('a fresh install offers sign-in above the pairing code', (
+    tester,
+  ) async {
+    final phone = Device('Phone', FakeCloud());
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ConnectComputerScreen(
+          firstRun: true,
+          isWebOverride: false,
+          accountOverride: phone.service,
+        ),
+      ),
+    );
+
+    final signIn = find.byKey(const ValueKey('sign-in'));
+    final scan = find.byKey(const ValueKey('scan-pairing-code'));
+    expect(signIn, findsOneWidget);
+    expect(scan, findsOneWidget);
+    expect(tester.getTopLeft(signIn).dy, lessThan(tester.getTopLeft(scan).dy));
+    expect(find.textContaining('bring back your computers'), findsOneWidget);
+  });
+
+  testWidgets('a signed-in phone with no computers is not offered sign-in', (
+    tester,
+  ) async {
+    final phone = Device('Phone', FakeCloud());
+    await phone.createAccount(goodPin);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ConnectComputerScreen(
+          firstRun: true,
+          isWebOverride: false,
+          accountOverride: phone.service,
+        ),
+      ),
+    );
+
+    expect(find.byKey(const ValueKey('sign-in')), findsNothing);
+    expect(find.textContaining(phone.service.googleEmail!), findsOneWidget);
+    expect(find.byKey(const ValueKey('scan-pairing-code')), findsOneWidget);
+  });
+
   testWidgets('direct connection is a manual form', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: ConnectComputerScreen()));
 

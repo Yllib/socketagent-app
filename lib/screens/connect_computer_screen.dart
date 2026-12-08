@@ -112,6 +112,12 @@ class _ConnectComputerScreenState extends State<ConnectComputerScreen> {
   Widget _buildReadyContent(BuildContext context, AccountService? account) {
     final theme = Theme.of(context);
     final webSignedIn = _isWeb && (account?.hasAccount ?? false);
+    // A fresh install offers the account first: signing in brings back the
+    // computers saved there, so most people never need a pairing code.
+    final offerSignIn =
+        !_isWeb && widget.firstRun && account != null && !account.hasAccount;
+    final appSignedIn =
+        !_isWeb && widget.firstRun && (account?.hasAccount ?? false);
     final email = account?.googleEmail;
     final syncError = account?.lastError;
     final accountNotice = account?.notice;
@@ -163,6 +169,14 @@ class _ConnectComputerScreenState extends State<ConnectComputerScreen> {
                               ? 'Sign in with the Google account your phone uses. '
                                     'Your computers join this browser end-to-end '
                                     'encrypted.'
+                              : appSignedIn
+                              ? '${email != null ? 'Signed in as $email.' : 'Signed in to your account.'} '
+                                    'This account has no computers yet. Scan a '
+                                    'pairing code to add one.'
+                              : offerSignIn
+                              ? 'Already use SocketAgent? Sign in to bring back '
+                                    'your computers. New here? Scan the pairing '
+                                    'code your computer shows.'
                               : 'Use Claude, Codex or Gemini from this phone through an end-to-end '
                                     'encrypted connection.'),
                 style: theme.textTheme.bodyLarge?.copyWith(
@@ -245,15 +259,35 @@ class _ConnectComputerScreenState extends State<ConnectComputerScreen> {
                   contentPadding: EdgeInsets.zero,
                 ),
               ] else ...[
+                if (offerSignIn) ...[
+                  SizedBox(
+                    width: double.infinity,
+                    height: 50,
+                    child: FilledButton.icon(
+                      key: const ValueKey('sign-in'),
+                      onPressed: _saving ? null : _signIn,
+                      icon: const Icon(Icons.login),
+                      label: const Text('Sign in with Google'),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 SizedBox(
                   width: double.infinity,
                   height: 50,
-                  child: FilledButton.icon(
-                    key: const ValueKey('scan-pairing-code'),
-                    onPressed: _scanPairingCode,
-                    icon: const Icon(Icons.qr_code_scanner),
-                    label: const Text('Scan pairing code'),
-                  ),
+                  child: offerSignIn
+                      ? FilledButton.tonalIcon(
+                          key: const ValueKey('scan-pairing-code'),
+                          onPressed: _scanPairingCode,
+                          icon: const Icon(Icons.qr_code_scanner),
+                          label: const Text('Scan pairing code'),
+                        )
+                      : FilledButton.icon(
+                          key: const ValueKey('scan-pairing-code'),
+                          onPressed: _scanPairingCode,
+                          icon: const Icon(Icons.qr_code_scanner),
+                          label: const Text('Scan pairing code'),
+                        ),
                 ),
                 const SizedBox(height: 4),
                 TextButton(
@@ -480,9 +514,9 @@ class _ConnectComputerScreenState extends State<ConnectComputerScreen> {
     );
   }
 
-  /// Web: the browser joins through the account, so sign-in is the only
-  /// way in. It runs straight from the tap, or the browser blocks Google's
-  /// popup.
+  /// Signs in to the account, which brings back its computers. On the web
+  /// it is the only way in, and it runs straight from the tap, or the
+  /// browser blocks Google's popup.
   Future<void> _signIn() async {
     final account = _accountFor(context);
     if (account == null) return;
