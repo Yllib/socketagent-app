@@ -58,9 +58,9 @@ class BoardStore extends ChangeNotifier {
   void Function(String projectId, String secret, {required bool here})?
   onTurnedOff;
 
-  /// The relay allows 300 board requests an hour per board from one address.
-  /// A phone, a desktop and a computer behind one router share that, so
-  /// each device polls at most 60 times an hour.
+  /// The relay allows 1,200 reads an hour per board from one address. The
+  /// phone, the desktop app and the computers behind one router share that,
+  /// so each device polls at most 60 times an hour.
   static const pollEvery = Duration(minutes: 1);
 
   /// Points the store at the relay and starts syncing. Call once at
