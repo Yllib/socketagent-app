@@ -74,6 +74,7 @@ import 'device_auth.dart';
 import 'device_name.dart';
 import '../models/active_browser_session.dart';
 import 'session_chat.dart';
+import 'session_state.dart';
 import 'view_sync.dart';
 import 'websocket_service.dart';
 import 'upload_ack_gate.dart';
@@ -594,15 +595,222 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   final _browserFrameController =
       StreamController<Map<String, dynamic>>.broadcast();
 
-  List<ChatMessage> _messages = [];
+  /// The open chat's fields. The getters and setters below keep the
+  /// handlers written against single-chat field names.
+  final SessionState _primaryState = SessionState();
+  SessionState get _state => _primaryState;
+  List<ChatMessage> get _messages => _state.messages;
+  set _messages(List<ChatMessage> value) => _state.messages = value;
+  List<Map<String, dynamic>> get _todos => _state.todos;
+  set _todos(List<Map<String, dynamic>> value) => _state.todos = value;
+  Set<String> get _dismissedTodoKeys => _state.dismissedTodoKeys;
+  bool get _taskListDismissed => _state.taskListDismissed;
+  set _taskListDismissed(bool value) => _state.taskListDismissed = value;
+  int get _dismissedTasksLoadGeneration => _state.dismissedTasksLoadGeneration;
+  set _dismissedTasksLoadGeneration(int value) =>
+      _state.dismissedTasksLoadGeneration = value;
+  Map<String, dynamic>? get _lastUsage => _state.lastUsage;
+  set _lastUsage(Map<String, dynamic>? value) => _state.lastUsage = value;
+  Map<String, dynamic>? get _codexStatus => _state.codexStatus;
+  set _codexStatus(Map<String, dynamic>? value) => _state.codexStatus = value;
+  String? get _activeSessionId => _state.sessionId;
+  set _activeSessionId(String? value) => _state.sessionId = value;
+  String? get _activeSessionServerId => _state.serverId;
+  set _activeSessionServerId(String? value) => _state.serverId = value;
+  VisibleTranscriptLedger get _visibleTranscript => _state.visibleTranscript;
+  NotificationTranscriptFocus? get _notificationTranscriptFocus =>
+      _state.notificationTranscriptFocus;
+  set _notificationTranscriptFocus(NotificationTranscriptFocus? value) =>
+      _state.notificationTranscriptFocus = value;
+  String? get _activeSessionCwd => _state.cwd;
+  set _activeSessionCwd(String? value) => _state.cwd = value;
+  String? get _activeSessionTitle => _state.title;
+  set _activeSessionTitle(String? value) => _state.title = value;
+  String? get _activeSessionBackend => _state.backend;
+  set _activeSessionBackend(String? value) => _state.backend = value;
+  bool get _isProcessing => _state.isProcessing;
+  set _isProcessing(bool value) => _state.isProcessing = value;
+  DateTime? get _processingSetAt => _state.processingSetAt;
+  set _processingSetAt(DateTime? value) => _state.processingSetAt = value;
+  String? get _draftConversationId => _state.draftConversationId;
+  set _draftConversationId(String? value) => _state.draftConversationId = value;
+  DateTime? get _currentPromptStartedAt => _state.currentPromptStartedAt;
+  set _currentPromptStartedAt(DateTime? value) =>
+      _state.currentPromptStartedAt = value;
+  Timer? get _promptRuntimeTimer => _state.promptRuntimeTimer;
+  set _promptRuntimeTimer(Timer? value) => _state.promptRuntimeTimer = value;
+  Timer? get _initialHistoryTimeout => _state.initialHistoryTimeout;
+  set _initialHistoryTimeout(Timer? value) =>
+      _state.initialHistoryTimeout = value;
+  bool get _isCompacting => _state.isCompacting;
+  set _isCompacting(bool value) => _state.isCompacting = value;
+  bool get _requiresAction => _state.requiresAction;
+  set _requiresAction(bool value) => _state.requiresAction = value;
+  String? get _permissionMode => _state.permissionMode;
+  set _permissionMode(String? value) => _state.permissionMode = value;
+  bool get _isRetrying => _state.isRetrying;
+  set _isRetrying(bool value) => _state.isRetrying = value;
+  Timer? get _apiRetryTimer => _state.apiRetryTimer;
+  set _apiRetryTimer(Timer? value) => _state.apiRetryTimer = value;
+  String? get _activeHookName => _state.activeHookName;
+  set _activeHookName(String? value) => _state.activeHookName = value;
+  List<String> get _promptSuggestions => _state.promptSuggestions;
+  set _promptSuggestions(List<String> value) =>
+      _state.promptSuggestions = value;
+  List<dynamic>? get _supportedCommands => _state.supportedCommands;
+  set _supportedCommands(List<dynamic>? value) =>
+      _state.supportedCommands = value;
+  List<dynamic>? get _supportedAgents => _state.supportedAgents;
+  set _supportedAgents(List<dynamic>? value) => _state.supportedAgents = value;
+  List<String> get _pendingPrepends => _state.pendingPrepends;
+  set _pendingPrepends(List<String> value) => _state.pendingPrepends = value;
+  int get _pendingInjectedMessageCount => _state.pendingInjectedMessageCount;
+  set _pendingInjectedMessageCount(int value) =>
+      _state.pendingInjectedMessageCount = value;
+  Set<String> get _pendingLocalUserMessageIds =>
+      _state.pendingLocalUserMessageIds;
+  Map<String, String> get _pendingCacheUserPromptContent =>
+      _state.pendingCacheUserPromptContent;
+  List<Map<String, String>> get _pendingImageLoads => _state.pendingImageLoads;
+  bool get _isLoadingHistory => _state.isLoadingHistory;
+  set _isLoadingHistory(bool value) => _state.isLoadingHistory = value;
+  bool get _isRefreshingHistory => _state.isRefreshingHistory;
+  set _isRefreshingHistory(bool value) => _state.isRefreshingHistory = value;
+  String? get _historyRefreshError => _state.historyRefreshError;
+  set _historyRefreshError(String? value) => _state.historyRefreshError = value;
+  int get _initialHistoryAttempts => _state.initialHistoryAttempts;
+  set _initialHistoryAttempts(int value) =>
+      _state.initialHistoryAttempts = value;
+  bool get _isLoadingMore => _state.isLoadingMore;
+  set _isLoadingMore(bool value) => _state.isLoadingMore = value;
+  int get _historyWindowRevision => _state.historyWindowRevision;
+  set _historyWindowRevision(int value) => _state.historyWindowRevision = value;
+  int get _historyOffset => _state.historyOffset;
+  set _historyOffset(int value) => _state.historyOffset = value;
+  String? get _initialHistoryRequestId => _state.initialHistoryRequestId;
+  set _initialHistoryRequestId(String? value) =>
+      _state.initialHistoryRequestId = value;
+  bool get _initialHistoryRequestDispatched =>
+      _state.initialHistoryRequestDispatched;
+  set _initialHistoryRequestDispatched(bool value) =>
+      _state.initialHistoryRequestDispatched = value;
+  String? get _olderHistoryRequestId => _state.olderHistoryRequestId;
+  set _olderHistoryRequestId(String? value) =>
+      _state.olderHistoryRequestId = value;
+  int get _historyRequestSequence => _state.historyRequestSequence;
+  set _historyRequestSequence(int value) =>
+      _state.historyRequestSequence = value;
+  Map<String, DateTime> get _historyOpenTraceStartedAt =>
+      _state.historyOpenTraceStartedAt;
+  String get _effort => _state.effort;
+  set _effort(String value) => _state.effort = value;
+  bool get _codexFastMode => _state.codexFastMode;
+  set _codexFastMode(bool value) => _state.codexFastMode = value;
+  bool get _claudeAutoCompactEnabled => _state.claudeAutoCompactEnabled;
+  set _claudeAutoCompactEnabled(bool value) =>
+      _state.claudeAutoCompactEnabled = value;
+  int? get _claudeAutoCompactWindowOverride =>
+      _state.claudeAutoCompactWindowOverride;
+  set _claudeAutoCompactWindowOverride(int? value) =>
+      _state.claudeAutoCompactWindowOverride = value;
+  String get _codexCollaborationMode => _state.codexCollaborationMode;
+  set _codexCollaborationMode(String value) =>
+      _state.codexCollaborationMode = value;
+  Map<String, dynamic> get _thinking => _state.thinking;
+  set _thinking(Map<String, dynamic> value) => _state.thinking = value;
+  List<String> get _availableTools => _state.availableTools;
+  set _availableTools(List<String> value) => _state.availableTools = value;
+  Map<String, Map<String, dynamic>> get _backgroundTasks =>
+      _state.backgroundTasks;
+  Map<String, Map<String, dynamic>> get _subagentTasks => _state.subagentTasks;
+  Map<String, Map<String, dynamic>> get _workflowTasks => _state.workflowTasks;
+  ChatMessage? get _currentStreamingMessage => _state.currentStreamingMessage;
+  set _currentStreamingMessage(ChatMessage? value) =>
+      _state.currentStreamingMessage = value;
+  String? get _currentStreamingStreamId => _state.currentStreamingStreamId;
+  set _currentStreamingStreamId(String? value) =>
+      _state.currentStreamingStreamId = value;
+  ChatMessage? get _currentThinkingMessage => _state.currentThinkingMessage;
+  set _currentThinkingMessage(ChatMessage? value) =>
+      _state.currentThinkingMessage = value;
+  Map<String, ChatMessage> get _streamingMessagesByKey =>
+      _state.streamingMessagesByKey;
+  Map<String, ChatMessage> get _thinkingMessagesByKey =>
+      _state.thinkingMessagesByKey;
+  Map<String, ChatMessage> get _assistantMessagesByStreamKey =>
+      _state.assistantMessagesByStreamKey;
+  Map<String, ChatMessage> get _thinkingMessagesByStreamKey =>
+      _state.thinkingMessagesByStreamKey;
+  Set<String> get _appliedSessionDeliveryIds =>
+      _state.appliedSessionDeliveryIds;
+  List<String> get _appliedSessionDeliveryOrder =>
+      _state.appliedSessionDeliveryOrder;
+  Set<String> get _appliedSessionEventKeys => _state.appliedSessionEventKeys;
+  List<String> get _appliedSessionEventKeyOrder =>
+      _state.appliedSessionEventKeyOrder;
+  ToolEventReconciler get _toolEventReconciler => _state.toolEventReconciler;
+  Set<String> get _suppressedToolUseIds => _state.suppressedToolUseIds;
+  Map<String, dynamic>? get _contextUsage => _state.contextUsage;
+  set _contextUsage(Map<String, dynamic>? value) => _state.contextUsage = value;
+  String? get _sessionModel => _state.sessionModel;
+  set _sessionModel(String? value) => _state.sessionModel = value;
+  List<Map<String, dynamic>> get _supportedModels => _state.supportedModels;
+  set _supportedModels(List<Map<String, dynamic>> value) =>
+      _state.supportedModels = value;
+  List<Map<String, dynamic>> get _mcpServers => _state.mcpServers;
+  set _mcpServers(List<Map<String, dynamic>> value) =>
+      _state.mcpServers = value;
+  Map<String, Completer<String>> get _mcpLoginUrls => _state.mcpLoginUrls;
+  Set<String> get _mcpLoginsPending => _state.mcpLoginsPending;
+  Map<String, String> get _mcpLoginErrors => _state.mcpLoginErrors;
+  List<SdkItem> get _rawItems => _state.rawItems;
+  MessageGroup? get _currentMessageGroup => _state.currentMessageGroup;
+  set _currentMessageGroup(MessageGroup? value) =>
+      _state.currentMessageGroup = value;
+  ContentBlock? get _currentContentBlock => _state.currentContentBlock;
+  set _currentContentBlock(ContentBlock? value) =>
+      _state.currentContentBlock = value;
+  Timer? get _rawThrottle => _state.rawThrottle;
+  set _rawThrottle(Timer? value) => _state.rawThrottle = value;
+  List<PendingFileAttachment> get _pendingFileAttachments =>
+      _state.pendingFileAttachments;
+  List<PendingSecretAttachment> get _pendingSecretAttachments =>
+      _state.pendingSecretAttachments;
+  List<HtmlPlan> get _htmlPlans => _state.htmlPlans;
+  set _htmlPlans(List<HtmlPlan> value) => _state.htmlPlans = value;
+  bool get _htmlPlansLoading => _state.htmlPlansLoading;
+  set _htmlPlansLoading(bool value) => _state.htmlPlansLoading = value;
+  String? get _htmlPlansError => _state.htmlPlansError;
+  set _htmlPlansError(String? value) => _state.htmlPlansError = value;
+  String? get _htmlPlanListRequestId => _state.htmlPlanListRequestId;
+  set _htmlPlanListRequestId(String? value) =>
+      _state.htmlPlanListRequestId = value;
+  Timer? get _htmlPlanListTimeout => _state.htmlPlanListTimeout;
+  set _htmlPlanListTimeout(Timer? value) => _state.htmlPlanListTimeout = value;
+  double? get _uploadProgress => _state.uploadProgress;
+  set _uploadProgress(double? value) => _state.uploadProgress = value;
+  String? get _pendingUploadId => _state.pendingUploadId;
+  set _pendingUploadId(String? value) => _state.pendingUploadId = value;
+  Completer<String>? get _uploadCompleter => _state.uploadCompleter;
+  set _uploadCompleter(Completer<String>? value) =>
+      _state.uploadCompleter = value;
+  ({TranscriptPage page, String serverId})? get _pendingTranscriptView =>
+      _state.pendingTranscriptView;
+  set _pendingTranscriptView(({TranscriptPage page, String serverId})? value) =>
+      _state.pendingTranscriptView = value;
+  Timer? get _transcriptViewTimer => _state.transcriptViewTimer;
+  set _transcriptViewTimer(Timer? value) => _state.transcriptViewTimer = value;
+  DateTime get _lastTranscriptViewAt => _state.lastTranscriptViewAt;
+  set _lastTranscriptViewAt(DateTime value) =>
+      _state.lastTranscriptViewAt = value;
+  String? get _lastTranscriptViewSuggestion =>
+      _state.lastTranscriptViewSuggestion;
+  set _lastTranscriptViewSuggestion(String? value) =>
+      _state.lastTranscriptViewSuggestion = value;
   List<Session> _sessions = [];
   final Map<String?, int> _sessionListConnectionRevisions = {};
   bool _isLoadingSessionCache = true;
   bool get isLoadingSessionCache => _isLoadingSessionCache;
-  List<Map<String, dynamic>> _todos = [];
-  final Set<String> _dismissedTodoKeys = {};
-  bool _taskListDismissed = false;
-  int _dismissedTasksLoadGeneration = 0;
   List<Map<String, dynamic>> _scheduledTasks = [];
   final Map<String, List<Map<String, dynamic>>> _perServerScheduledTasks = {};
   List<ArchiveEntry> _archives = [];
@@ -629,8 +837,6 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       StreamController.broadcast();
   String? _terminalServerId;
   Map<String, dynamic>? _terminalStatus;
-  Map<String, dynamic>? _lastUsage;
-  Map<String, dynamic>? _codexStatus;
   // All file maps keyed on the unique SendFile delivery ID. Content/version
   // identity is tracked separately in _serverFileVersions.
   final Map<String, String> _receivedFiles = {}; // fileId → local path
@@ -680,12 +886,6 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   final Map<String, Completer<PrivateIntegrationAuthOutcome>>
   _privateAuthOutcomeCompleters = {};
   final Set<String> _directPrivateAuthRequestIds = {};
-  String? _activeSessionId;
-  String? _activeSessionServerId;
-  final _visibleTranscript = VisibleTranscriptLedger();
-  NotificationTranscriptFocus? _notificationTranscriptFocus;
-  String? _activeSessionCwd;
-  String? _activeSessionTitle;
   final Map<String, List<Map<String, dynamic>>> _skillsByServer = {};
   final Map<String, List<Map<String, dynamic>>> _codexSlashCommandsByServer =
       {};
@@ -719,9 +919,6 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   static const _transcriptCacheLimitKey = 'transcript_cache_limit';
   final Map<String, Timer> _scheduledTaskRefreshRetries = {};
   final Map<String, String> _scheduledTaskLoadedRevisions = {};
-  // Backend driving the currently active session (see [agentBackends]), or null.
-  // Surfaced by the chat header so the user knows what they're talking to.
-  String? _activeSessionBackend;
   String? _viewingSessionId; // set by HomeScreen when user is on that screen
   String? _viewingServerId;
   // The chat screen that last set the viewing state; see clearViewingSession.
@@ -761,8 +958,6 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool _listeningStartInFlight = false;
   bool _stopListeningAfterStart = false;
   bool _pushToTalk = false;
-  bool _isProcessing = false;
-  DateTime? _processingSetAt; // when client optimistically set _isProcessing
   final Map<String, OutgoingRequest> _pendingPromptDispatches = {};
   final Map<String, int> _serverCommandReceiptVersions = {};
   final Map<String, ViewSync> _viewSyncs = {};
@@ -773,7 +968,6 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   final OutgoingQueue _outgoingQueue = OutgoingQueue();
   late final Future<void> _outgoingReady;
   Timer? _outgoingTimer;
-  String? _draftConversationId;
   final Map<String, int> _outgoingCancelEpochs = {};
   bool _drainingOutgoing = false;
   bool _outgoingDrainRequested = false;
@@ -813,55 +1007,13 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
                   message.id == request.id || message.uuid == request.id,
             );
       }).toList();
-  DateTime? _currentPromptStartedAt;
-  Timer? _promptRuntimeTimer;
-  Timer? _initialHistoryTimeout;
-  bool _isCompacting = false;
-  bool _requiresAction = false; // SDK says session needs user input
-  String?
-  _permissionMode; // 'plan', 'bypassPermissions', 'superYolo', 'default', etc.
   final HarnessRateLimitStore _rateLimitStore = HarnessRateLimitStore();
   Timer? _rateLimitExpiryTimer;
-  bool _isRetrying = false;
-  Timer? _apiRetryTimer;
-  String? _activeHookName;
   final Map<String, String> _backendAuthRecoveryBySession = {};
-  List<String> _promptSuggestions = [];
-  List<dynamic>? _supportedCommands;
-  List<dynamic>? _supportedAgents;
   bool _taskPaneCollapsed = false;
-  List<String> _pendingPrepends = [];
-  int _pendingInjectedMessageCount = 0;
-  final Set<String> _pendingLocalUserMessageIds = {};
-  // The visible bubble separates attachment previews from text, while the
-  // durable transcript stores the exact prompt sent to the server. Retain that
-  // exact text until its positioned history event arrives so the live cache
-  // never claims a complete cursor with a lossy user entry.
-  final Map<String, String> _pendingCacheUserPromptContent = {};
-  final List<Map<String, String>> _pendingImageLoads =
-      []; // {toolUseId, filePath}
-  bool _isLoadingHistory = false;
-  bool _isRefreshingHistory = false;
-  String? _historyRefreshError;
-  int _initialHistoryAttempts = 0;
-  bool _isLoadingMore = false;
-  int _historyWindowRevision = 0;
-  int _historyOffset = 0; // index of oldest loaded entry (0 = all loaded)
-  String? _initialHistoryRequestId;
-  bool _initialHistoryRequestDispatched = false;
-  String? _olderHistoryRequestId;
-  int _historyRequestSequence = 0;
-  final Map<String, DateTime> _historyOpenTraceStartedAt = {};
   final Map<String, _PendingHardStop> _pendingHardStops = {};
   Future<void> _pendingHardStopPersistence = Future<void>.value();
   bool _ttsEnabled = false;
-  String _effort = 'high';
-  bool _codexFastMode = false;
-  bool _claudeAutoCompactEnabled = true;
-  int? _claudeAutoCompactWindowOverride;
-  String _codexCollaborationMode = 'default';
-  Map<String, dynamic> _thinking = {'type': 'adaptive'};
-  List<String> _availableTools = [];
   // Per-session disallowed tools and system prompt caches
   final Map<String, List<String>> _sessionDisallowedTools = {};
   final Map<String, List<String>> _sessionAdditionalDirectories = {};
@@ -874,52 +1026,10 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   // for servers too old to report it.
   final Map<String, int> _serverSentFileRetentionDays = {};
   final Set<String> _locallyClearedSessions = {};
-  // Background tasks: taskId → {status, summary, outputFile}
-  final Map<String, Map<String, dynamic>> _backgroundTasks = {};
-  // Subagent tasks: toolUseId → {description, status}
-  final Map<String, Map<String, dynamic>> _subagentTasks = {};
-  // Claude Workflow runs: taskId → durable workflow snapshot.
-  final Map<String, Map<String, dynamic>> _workflowTasks = {};
-  ChatMessage? _currentStreamingMessage;
-  String? _currentStreamingStreamId;
-  ChatMessage? _currentThinkingMessage;
-  final Map<String, ChatMessage> _streamingMessagesByKey = {};
-  final Map<String, ChatMessage> _thinkingMessagesByKey = {};
-  final Map<String, ChatMessage> _assistantMessagesByStreamKey = {};
-  final Map<String, ChatMessage> _thinkingMessagesByStreamKey = {};
-  final Set<String> _appliedSessionDeliveryIds = {};
-  final List<String> _appliedSessionDeliveryOrder = [];
-  final Set<String> _appliedSessionEventKeys = {};
-  final List<String> _appliedSessionEventKeyOrder = [];
-  // Tool events can straddle a reconnect/history replacement. Keep results
-  // keyed by toolUseId until their call card is present instead of rendering a
-  // nameless standalone Tool card.
-  final ToolEventReconciler _toolEventReconciler = ToolEventReconciler();
-  final Set<String> _suppressedToolUseIds = {};
   String? _lastServerStartedAt; // detect server restarts
-  Map<String, dynamic>? _contextUsage; // detailed context breakdown from SDK
-  // SDK session info
-  String? _sessionModel;
-  List<Map<String, dynamic>> _supportedModels = [];
-  List<Map<String, dynamic>> _mcpServers = [];
 
-  /// Sign-in URLs awaited per MCP server, answered by mcp_login_started.
-  final Map<String, Completer<String>> _mcpLoginUrls = {};
-
-  /// MCP servers with a sign-in running, from the tap until mcp_login_result.
-  final Set<String> _mcpLoginsPending = {};
-
-  /// Why the last sign-in per MCP server failed.
-  final Map<String, String> _mcpLoginErrors = {};
   bool _rawMode = false;
-  final List<SdkItem> _rawItems = [];
-  MessageGroup? _currentMessageGroup;
-  ContentBlock? _currentContentBlock;
-  Timer? _rawThrottle;
 
-  // File upload state
-  final List<PendingFileAttachment> _pendingFileAttachments = [];
-  final List<PendingSecretAttachment> _pendingSecretAttachments = [];
   List<SecretMetadata> _secretInventory = [];
   bool _secretInventoryLoading = false;
   String? _secretInventoryError;
@@ -931,11 +1041,6 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// null when setup started, or the reason it did not.
   final Map<String, Completer<String?>> _windowsSetupElevations = {};
   final Map<String, Completer<void>> _secretDeleteCompleters = {};
-  List<HtmlPlan> _htmlPlans = [];
-  bool _htmlPlansLoading = false;
-  String? _htmlPlansError;
-  String? _htmlPlanListRequestId;
-  Timer? _htmlPlanListTimeout;
   final Map<String, Completer<HtmlPlan>> _htmlPlanRenameCompleters = {};
   final Map<String, Completer<void>> _htmlPlanDeleteCompleters = {};
   final Map<String, Completer<List<HtmlPlanRevisionSummary>>>
@@ -945,9 +1050,6 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   final Map<String, Completer<HtmlPlan>> _htmlPlanRollbackCompleters = {};
   final Map<String, ConversationRewindStatus> _conversationRewinds = {};
   final Map<String, Timer> _conversationRewindTimers = {};
-  double? _uploadProgress;
-  String? _pendingUploadId;
-  Completer<String>? _uploadCompleter;
   final Map<String, Completer<String>> _outgoingUploadCompleters = {};
   // Per-upload state used to drive UI progress, gate the chunk send-loop on
   // server acks (backpressure), and detect stalled uploads.
@@ -16150,11 +16252,6 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (chat == null || msg['ok'] != false) return;
     chat.failSend('Not sent: ${msg['error'] ?? 'the computer refused it'}');
   }
-
-  ({TranscriptPage page, String serverId})? _pendingTranscriptView;
-  Timer? _transcriptViewTimer;
-  DateTime _lastTranscriptViewAt = DateTime.fromMillisecondsSinceEpoch(0);
-  String? _lastTranscriptViewSuggestion;
 
   /// Rebuilding the chat from a page converts every row, so a burst of
   /// transitions during a busy turn shows at most one page per 150 ms.
