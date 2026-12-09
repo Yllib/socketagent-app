@@ -16051,6 +16051,69 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     chat.addPending(message);
   }
 
+  /// Whether [chat]'s computer changes settings of a session it does not
+  /// have open. Older servers would apply them to the open session instead.
+  bool sideSettingsSupported(SessionChat chat) =>
+      (_serverSidePromptVersions[chat.serverId] ?? 0) >= 2;
+
+  void _sendSideSetting(SessionChat chat, Map<String, Object> message) {
+    if (!sideSettingsSupported(chat)) return;
+    _connMgr.sendToServer(chat.serverId, {
+      ...message,
+      'sessionId': chat.sessionId,
+    });
+  }
+
+  void setSideModel(SessionChat chat, String model) =>
+      _sendSideSetting(chat, {'type': 'set_model', 'model': model});
+
+  /// Sets [chat]'s session's effort. Picking an effort turns Claude's
+  /// adaptive thinking back on, as in the open chat.
+  void setSideEffort(SessionChat chat, String effort) {
+    if (chat.header.backend == 'claude' && chat.header.thinkingOff) {
+      setSideThinkingOff(chat, false);
+    }
+    _sendSideSetting(chat, {'type': 'set_effort', 'effort': effort});
+  }
+
+  void setSideThinkingOff(SessionChat chat, bool off) =>
+      _sendSideSetting(chat, {
+        'type': 'set_thinking',
+        'thinking': {'type': off ? 'disabled' : 'adaptive'},
+      });
+
+  void setSidePermissionMode(SessionChat chat, String mode) =>
+      _sendSideSetting(chat, {'type': 'set_permission_mode', 'mode': mode});
+
+  /// The models to pick from for [chat]'s session. Only the open chat's
+  /// list is on hand, so a session on another backend or computer gets none.
+  List<Map<String, dynamic>> sideModels(SessionChat chat) =>
+      chat.serverId == _activeSessionServerId &&
+          chat.header.backend == _activeSessionBackend
+      ? _supportedModels
+      : const [];
+
+  /// The efforts [chat]'s session's model offers.
+  List<String> sideEffortLevels(SessionChat chat) {
+    if (chat.header.backend == 'codex') {
+      return [
+        for (final entry in codexReasoningEfforts)
+          if ((entry['reasoningEffort'] ?? entry['effort'])?.toString()
+              case final effort? when effort.isNotEmpty)
+            effort,
+      ];
+    }
+    for (final model in sideModels(chat)) {
+      final value = (model['value'] ?? model['id'] ?? '').toString();
+      if (value != chat.header.model) continue;
+      if (model['supportedEffortLevels'] case final List efforts
+          when efforts.isNotEmpty) {
+        return [for (final e in efforts) e.toString()];
+      }
+    }
+    return const ['low', 'medium', 'high', 'xhigh', 'max'];
+  }
+
   /// Stops [chat]'s session's run, like Stop in the open chat.
   void stopSideSession(SessionChat chat) {
     _connMgr.sendToServer(chat.serverId, {

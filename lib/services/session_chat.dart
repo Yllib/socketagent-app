@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../models/context_meter.dart';
 import '../models/message.dart';
 import '../models/transcript_rows.dart';
 import 'view_sync.dart';
@@ -26,6 +27,9 @@ class SessionChat extends ChangeNotifier {
   List<ChatMessage> messages = const [];
   List<Map<String, dynamic>> todos = const [];
   bool loaded = false;
+
+  /// The session's model, mode and usage, for the window's header.
+  SessionHeader header = const SessionHeader();
 
   /// Prompts sent from this window that no stored row shows yet.
   final List<ChatMessage> pending = [];
@@ -82,6 +86,9 @@ class SessionChat extends ChangeNotifier {
       for (final todo in (page.meta['todos'] as List? ?? const []))
         if (todo is Map) Map<String, dynamic>.from(todo),
     ];
+    if (page.meta['header'] case final Map<String, dynamic> raw) {
+      header = SessionHeader.fromJson(raw);
+    }
     // A sent prompt shows as pending until a stored user row has its text.
     final stored = {
       for (final m in messages.reversed.take(60))
@@ -118,5 +125,58 @@ class SessionChat extends ChangeNotifier {
     _disposed = true;
     _timer?.cancel();
     super.dispose();
+  }
+}
+
+/// What a chat header shows for one session: the `header` a transcript
+/// view's meta carries. Servers before sidePrompt version 2 send none.
+class SessionHeader {
+  const SessionHeader({
+    this.backend,
+    this.model,
+    this.effort = '',
+    this.thinkingOff = false,
+    this.codexFastMode = false,
+    this.claudeAutoCompact = true,
+    this.permissionMode = 'bypassPermissions',
+    this.lastUsage,
+    this.lastContextUsage,
+  });
+
+  factory SessionHeader.fromJson(Map<String, dynamic> json) {
+    Map<String, dynamic>? map(Object? value) =>
+        value is Map ? Map<String, dynamic>.from(value) : null;
+    return SessionHeader(
+      backend: json['backend'] as String?,
+      model: json['model'] as String?,
+      effort: json['effort'] as String? ?? '',
+      thinkingOff: map(json['thinking'])?['type'] == 'disabled',
+      codexFastMode: json['codexFastMode'] == true,
+      claudeAutoCompact: json['claudeAutoCompact'] != false,
+      permissionMode: json['permissionMode'] as String? ?? 'bypassPermissions',
+      lastUsage: map(json['lastUsage']),
+      lastContextUsage: map(json['lastContextUsage']),
+    );
+  }
+
+  final String? backend;
+  final String? model;
+  final String effort;
+  final bool thinkingOff;
+  final bool codexFastMode;
+  final bool claudeAutoCompact;
+  final String permissionMode;
+  final Map<String, dynamic>? lastUsage;
+  final Map<String, dynamic>? lastContextUsage;
+
+  /// The context meter, measured as the open chat's header measures it.
+  ContextMeter? get meter {
+    final usage = lastUsage;
+    if (usage == null) return null;
+    return ContextMeter.from(
+      usage: usage,
+      context: lastContextUsage,
+      autoCompact: backend != 'claude' || claudeAutoCompact,
+    );
   }
 }

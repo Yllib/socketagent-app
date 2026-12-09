@@ -36,7 +36,6 @@ import '../main.dart' show assistVoiceTrigger;
 import '../services/chat_provider.dart';
 import '../services/tts_engine.dart';
 import '../services/kokoro_server_engine.dart';
-import '../services/websocket_service.dart';
 import '../models/harness_rate_limit.dart';
 import '../models/active_browser_session.dart';
 import 'file_manager_screen.dart';
@@ -57,13 +56,10 @@ import '../widgets/tts_playback_bar.dart';
 import '../widgets/codex_goal_manager_sheet.dart';
 import 'session_memory_screen.dart';
 import '../widgets/session_backend_watermark.dart';
+import '../widgets/session_header_parts.dart';
 import '../config/app_palette.dart';
 import '../widgets/second_ticker.dart';
 import '../widgets/app_bottom_sheet.dart';
-import '../models/project_board.dart' show StatusKind;
-import '../services/board_store.dart';
-import 'boards/board_style.dart';
-import 'boards/board_view.dart' show BoardScreen;
 import 'package:app/platform/app_platform.dart';
 import '../models/agent_backend.dart';
 import '../widgets/xr_host.dart';
@@ -1320,15 +1316,15 @@ class _ChatScreenState extends State<_ChatScreen> {
           }
         }
         final permMode = provider.permissionMode ?? 'bypassPermissions';
-        final displayPermMode = _displayPermissionMode(
+        final displayPermMode = displayPermissionMode(
           permMode,
           provider.activeSessionBackend,
         );
         final isPlan = permMode == 'plan';
         final sessionTheme =
             provider.activeSessionBackend == 'codex' && provider.codexFastMode
-            ? _fastModeTheme()
-            : _permissionModeTheme(displayPermMode);
+            ? fastModeTheme(dark: _darkMode)
+            : permissionModeTheme(displayPermMode, dark: _darkMode);
         // HomeScreen already themed the accents for the backend. The header
         // takes a tint of it unless permission or fast mode color it.
         final backend = provider.activeSessionBackend;
@@ -1448,13 +1444,13 @@ class _ChatScreenState extends State<_ChatScreen> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Icon(
-                                        _permissionModeIcon(displayPermMode),
+                                        permissionModeIcon(displayPermMode),
                                         size: 11,
                                         color: headerMuted,
                                       ),
                                       const SizedBox(width: 4),
                                       Text(
-                                        _permissionModeLabel(
+                                        permissionModeLabel(
                                           displayPermMode,
                                           backend:
                                               provider.activeSessionBackend,
@@ -1481,7 +1477,15 @@ class _ChatScreenState extends State<_ChatScreen> {
                         ],
                       ),
                     ),
-                    if (hasSession) _buildBoardButton(provider),
+                    if (hasSession)
+                      BoardHeaderButton(
+                        projectId: provider.activeSessionId == null
+                            ? null
+                            : provider.sessionProjects.projectOf(
+                                provider.activeSessionId!,
+                              ),
+                        chatId: provider.activeSessionId,
+                      ),
                     XrMenuButton(
                       projectId: provider.activeSessionId == null
                           ? null
@@ -1490,8 +1494,11 @@ class _ChatScreenState extends State<_ChatScreen> {
                             ),
                     ),
                     if (provider.lastUsage != null)
-                      _buildUsageIndicator(provider, provider.lastUsage!),
-                    _buildConnectionIndicator(provider.activeSessionStatus),
+                      ContextMeterIndicator(
+                        meter: _contextMeter(provider, provider.lastUsage!),
+                        onTap: () => _showContextDialog(provider.lastUsage!),
+                      ),
+                    ConnectionDot(status: provider.activeSessionStatus),
                   ],
                 ),
               ),
@@ -1811,13 +1818,13 @@ class _ChatScreenState extends State<_ChatScreen> {
           message: 'Turn off raw events',
           child: InkWell(
             onTap: provider.toggleRawMode,
-            child: _headerControl(
+            child: HeaderControl(
               'RAW',
               color: context.palette.shade(Colors.orange, 300),
             ),
           ),
         ),
-      _buildSessionMoreChip(provider),
+      HeaderMoreControl(onTap: () => unawaited(_showSessionDetails(provider))),
     ];
     return Align(
       alignment: Alignment.centerLeft,
@@ -1828,7 +1835,7 @@ class _ChatScreenState extends State<_ChatScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             for (final (index, control) in controls.indexed) ...[
-              if (index > 0) _headerDot(),
+              if (index > 0) const HeaderDot(),
               control,
             ],
           ],
@@ -1837,169 +1844,14 @@ class _ChatScreenState extends State<_ChatScreen> {
     );
   }
 
-  /// Opens the board of the chat's project, as a full-height button just
-  /// left of the context meter. Shows how many cards wait on the user, in
-  /// that status's color. Nothing shows when the project has no board.
-  Widget _buildBoardButton(ChatProvider provider) {
-    final sessionId = provider.activeSessionId;
-    final projectId = sessionId == null
-        ? null
-        : provider.sessionProjects.projectOf(sessionId);
-    if (projectId == null) return const SizedBox.shrink();
-    // Board changes don't notify the chat provider, so the button listens.
-    return ListenableBuilder(
-      listenable: BoardStore.shared,
-      builder: (context, _) {
-        if (BoardStore.shared.board(projectId) == null) {
-          return const SizedBox.shrink();
-        }
-        final needsYou = BoardStore.shared.needsYouCount(projectId);
-        final color = needsYou > 0
-            ? StatusKind.user.color(context.palette)
-            : _headerControlColor().withAlpha(220);
-        return Tooltip(
-          message: needsYou > 0
-              ? "Project board: $needsYou need${needsYou == 1 ? 's' : ''} you"
-              : 'Project board',
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: InkWell(
-              key: const Key('header-board'),
-              onTap: () =>
-                  BoardScreen.open(context, projectId, chatId: sessionId),
-              borderRadius: BorderRadius.circular(8),
-              child: Container(
-                height: 46,
-                constraints: const BoxConstraints(minWidth: 54),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                decoration: BoxDecoration(
-                  border: Border.all(color: color.withAlpha(110)),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.view_kanban_outlined,
-                          size: 20,
-                          color: color,
-                        ),
-                        if (needsYou > 0) ...[
-                          const SizedBox(width: 4),
-                          Text(
-                            '$needsYou',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: color,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Board',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: color,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _headerDot() => Text(
-    ' · ',
-    style: TextStyle(fontSize: 12, color: _headerControlColor().withAlpha(120)),
-  );
-
-  /// The AppBar's foreground, so the controls follow a permission or fast
-  /// mode tint like the rest of the header.
-  Color _headerControlColor() =>
-      Theme.of(context).appBarTheme.foregroundColor ??
-      Theme.of(context).colorScheme.onSurface;
-
-  /// One control on the header's third line: plain text, an optional
-  /// colour, and a dropdown arrow when tapping opens a menu.
-  Widget _headerControl(
-    String label, {
-    Color? color,
-    bool dropdown = false,
-    bool active = false,
-    Widget? leading,
-    double maxWidth = double.infinity,
-  }) {
-    final base = _headerControlColor();
-    final textColor =
-        color ??
-        (active ? Theme.of(context).colorScheme.primary : base.withAlpha(200));
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: maxWidth),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (leading != null) ...[leading, const SizedBox(width: 4)],
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                  color: textColor,
-                ),
-              ),
-            ),
-            if (dropdown)
-              Icon(
-                Icons.arrow_drop_down,
-                size: 16,
-                color: textColor.withAlpha(160),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildLoadingModelChip() => Tooltip(
     message: 'Loading models',
-    child: _headerControl(
+    child: HeaderControl(
       'Loading models',
       leading: const SizedBox(
         width: 12,
         height: 12,
         child: CircularProgressIndicator(strokeWidth: 2),
-      ),
-    ),
-  );
-
-  Widget _buildSessionMoreChip(ChatProvider provider) => Tooltip(
-    message: 'Session details',
-    child: InkWell(
-      onTap: () => unawaited(_showSessionDetails(provider)),
-      child: _headerControl(
-        'More',
-        leading: Icon(
-          Icons.more_horiz,
-          size: 14,
-          color: _headerControlColor().withAlpha(200),
-        ),
       ),
     ),
   );
@@ -2422,63 +2274,16 @@ class _ChatScreenState extends State<_ChatScreen> {
     final currentModel = provider.sessionModel ?? '';
     final name = currentModel.isEmpty
         ? 'Model'
-        : _modelDisplayName(provider, currentModel);
+        : modelDisplayName(provider.supportedModels, currentModel);
 
     return PopupMenuButton<String>(
       onSelected: (value) => provider.setModel(value),
       tooltip: 'Model: $name',
       padding: EdgeInsets.zero,
       position: PopupMenuPosition.under,
-      child: _headerControl(name, dropdown: true, maxWidth: 200),
-      itemBuilder: (context) => provider.supportedModels.map((model) {
-        final value = (model['value'] ?? model['id'] ?? '').toString();
-        final modelName = _modelDisplayNameForEntry(model, value);
-        final description = model['description'] as String? ?? '';
-        final isSelected = value == currentModel;
-        return PopupMenuItem(
-          value: value,
-          height: 36,
-          child: Row(
-            children: [
-              if (isSelected)
-                Icon(
-                  Icons.check,
-                  size: 16,
-                  color: Theme.of(context).colorScheme.primary,
-                )
-              else
-                const SizedBox(width: 16),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      modelName,
-                      style: TextStyle(
-                        fontWeight: isSelected
-                            ? FontWeight.bold
-                            : FontWeight.normal,
-                      ),
-                    ),
-                    if (description.isNotEmpty)
-                      Text(
-                        description,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.onSurface.withAlpha(128),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-      }).toList(),
+      child: HeaderControl(name, dropdown: true, maxWidth: 200),
+      itemBuilder: (context) =>
+          modelMenuItems(context, provider.supportedModels, currentModel),
     );
   }
 
@@ -2493,60 +2298,16 @@ class _ChatScreenState extends State<_ChatScreen> {
     return provider.selectedTtsVoice?.name ?? 'System voice';
   }
 
-  String _modelDisplayName(ChatProvider provider, String modelId) {
-    for (final model in provider.supportedModels) {
-      final value = (model['value'] ?? model['id'] ?? '').toString();
-      if (value == modelId) return _modelDisplayNameForEntry(model, modelId);
-    }
-    return _modelName(modelId);
-  }
-
-  String _modelDisplayNameForEntry(Map<String, dynamic> model, String value) {
-    final displayName = model['displayName'] ?? model['label'] ?? model['name'];
-    final text = displayName?.toString().trim() ?? '';
-    return text.isNotEmpty ? text : _modelName(value);
-  }
-
   /// Effort for the session. Claude sessions also get "Thinking off" here,
   /// the one thinking setting that still matters on current models; picking
   /// any effort level turns adaptive thinking back on.
   Widget _buildEffortChip(ChatProvider provider) {
     final isClaude = provider.activeSessionIsClaude;
     final thinkingOff = isClaude && provider.thinking['type'] == 'disabled';
-    final color = thinkingOff
-        ? Theme.of(context).colorScheme.onSurfaceVariant
-        : switch (provider.effort) {
-            'minimal' ||
-            'medium' => Theme.of(context).colorScheme.onSurfaceVariant,
-            'low' => context.palette.shade(Colors.blue, 300),
-            'max' ||
-            'xhigh' ||
-            'ultra' => context.palette.shade(Colors.orange, 300),
-            _ => Theme.of(context).colorScheme.primary, // high
-          };
-    final label = thinkingOff
-        ? _thinkingOffLabel
-        : _effortLabel(provider.effort);
-    final options = provider.selectedModelEffortLevels;
-
-    Widget item(String text, bool selected) => Row(
-      children: [
-        if (selected)
-          Icon(
-            Icons.check,
-            size: 16,
-            color: Theme.of(context).colorScheme.primary,
-          )
-        else
-          const SizedBox(width: 16),
-        const SizedBox(width: 8),
-        Text(text),
-      ],
-    );
-
+    final label = thinkingOff ? thinkingOffLabel : effortLabel(provider.effort);
     return PopupMenuButton<String>(
       onSelected: (value) {
-        if (value == _thinkingOffValue) {
+        if (value == thinkingOffValue) {
           provider.setThinking({'type': 'disabled'});
           return;
         }
@@ -2558,41 +2319,19 @@ class _ChatScreenState extends State<_ChatScreen> {
       tooltip: isClaude ? 'Effort: $label' : 'Reasoning effort: $label',
       padding: EdgeInsets.zero,
       position: PopupMenuPosition.under,
-      child: _headerControl(label, color: color, dropdown: true),
-      itemBuilder: (context) => [
-        for (final e in options)
-          PopupMenuItem(
-            value: e,
-            height: 36,
-            child: item(_effortLabel(e), !thinkingOff && e == provider.effort),
-          ),
-        if (isClaude) ...[
-          const PopupMenuDivider(),
-          PopupMenuItem(
-            value: _thinkingOffValue,
-            height: 36,
-            child: item(_thinkingOffLabel, thinkingOff),
-          ),
-        ],
-      ],
+      child: HeaderControl(
+        label,
+        color: effortColor(context, provider.effort, off: thinkingOff),
+        dropdown: true,
+      ),
+      itemBuilder: (context) => effortMenuItems(
+        context,
+        options: provider.selectedModelEffortLevels,
+        effort: provider.effort,
+        claude: isClaude,
+        thinkingOff: thinkingOff,
+      ),
     );
-  }
-
-  static const _thinkingOffValue = 'thinking-off';
-  static const _thinkingOffLabel = 'Thinking off';
-
-  String _effortLabel(String effort) {
-    switch (effort) {
-      case 'minimal':
-        return 'Minimal';
-      case 'xhigh':
-        return 'XHigh';
-      case 'ultra':
-        return 'Ultra';
-      default:
-        if (effort.isEmpty) return 'Default';
-        return effort[0].toUpperCase() + effort.substring(1);
-    }
   }
 
   String _formatModeName(String mode) {
@@ -2604,123 +2343,11 @@ class _ChatScreenState extends State<_ChatScreen> {
         .join(' ');
   }
 
-  static const _permModes = [
-    (
-      'bypassPermissions',
-      'Yolo',
-      'Auto-approve, ask on safety checks',
-      Icons.speed,
-    ),
-    ('superYolo', 'Super Yolo', 'Auto-approve everything', Icons.flash_on),
-    (
-      'auto',
-      'Smart Auto',
-      'AI classifier approves safe actions',
-      Icons.smart_toy,
-    ),
-    (
-      'acceptEdits',
-      'Auto-Edit',
-      'Auto-approve edits, ask for commands',
-      Icons.edit,
-    ),
-    ('default', 'Ask', 'Ask before risky actions', Icons.shield_outlined),
-    ('plan', 'Plan', 'Plan only, no execution', Icons.edit_note),
-  ];
-
-  List<(String, String, String, IconData)> _permissionModesForBackend(
-    String? backend,
-  ) {
-    if (backend == 'codex') {
-      return const [
-        (
-          'bypassPermissions',
-          'Yolo',
-          'Auto-approve except protected files',
-          Icons.speed,
-        ),
-        ('superYolo', 'Super Yolo', 'Auto-approve everything', Icons.flash_on),
-        (
-          'default',
-          'Ask',
-          'Ask before commands and file changes',
-          Icons.shield_outlined,
-        ),
-        ('plan', 'Read Only', 'No commands or file writes', Icons.visibility),
-      ];
-    }
-    // Gemini has no Smart Auto classifier.
-    if (backend == 'gemini') {
-      return _permModes.where((mode) => mode.$1 != 'auto').toList();
-    }
-    return _permModes;
-  }
-
-  String _displayPermissionMode(String mode, String? backend) {
-    if (backend == 'codex' && (mode == 'auto' || mode == 'acceptEdits')) {
-      return 'default';
-    }
-    if (backend == 'gemini' && mode == 'auto') return 'default';
-    return mode;
-  }
-
   bool get _darkMode => Theme.of(context).brightness == Brightness.dark;
-
-  /// Header tint per permission mode: a deep bar with pale text in dark mode,
-  /// a pale bar with deep text in light mode.
-  _PermTheme? _permissionModeTheme(String mode) {
-    final dark = _darkMode;
-    switch (mode) {
-      case 'plan':
-        return dark
-            ? const _PermTheme(Color(0xFF1A4D2E), Color(0xFFB8E6C8))
-            : const _PermTheme(Color(0xFFD6F0DE), Color(0xFF14532D));
-      case 'auto':
-        return dark
-            ? const _PermTheme(Color(0xFF1A3D4D), Color(0xFFA0D5E6))
-            : const _PermTheme(Color(0xFFD5EBF2), Color(0xFF134E5E));
-      case 'acceptEdits':
-        return dark
-            ? const _PermTheme(Color(0xFF4D3D1A), Color(0xFFE6D5A0))
-            : const _PermTheme(Color(0xFFF3E8C6), Color(0xFF5C4813));
-      case 'default':
-        return dark
-            ? const _PermTheme(Color(0xFF4D2A1A), Color(0xFFE6C0A0))
-            : const _PermTheme(Color(0xFFF3DCCB), Color(0xFF5C2E14));
-      case 'superYolo':
-        return dark
-            ? const _PermTheme(Color(0xFF4D1A3A), Color(0xFFE6A0C8))
-            : const _PermTheme(Color(0xFFF3D2E4), Color(0xFF5C1A42));
-      default:
-        return null; // bypassPermissions — default theme
-    }
-  }
-
-  _PermTheme _fastModeTheme() => _darkMode
-      ? const _PermTheme(Color(0xFF641E1E), Color(0xFFFFC9C9))
-      : const _PermTheme(Color(0xFFF8D7D7), Color(0xFF7A1F1F));
-
-  IconData _permissionModeIcon(String mode) {
-    for (final m in _permModes) {
-      if (m.$1 == mode) return m.$4;
-    }
-    return Icons.speed;
-  }
-
-  String _permissionModeLabel(String mode, {String? backend}) {
-    for (final m in _permissionModesForBackend(backend)) {
-      if (m.$1 == mode) return m.$2;
-    }
-    return 'Yolo';
-  }
 
   void _showPermissionModePicker(ChatProvider provider) {
     final mode = provider.permissionMode ?? 'bypassPermissions';
-    final modes = _permissionModesForBackend(provider.activeSessionBackend);
-    final displayMode = _displayPermissionMode(
-      mode,
-      provider.activeSessionBackend,
-    );
+    final backend = provider.activeSessionBackend;
     final RenderBox button = context.findRenderObject() as RenderBox;
 
     showMenu<String>(
@@ -2731,46 +2358,11 @@ class _ChatScreenState extends State<_ChatScreen> {
         button.size.width,
         0,
       ),
-      items: [
-        for (final entry in modes)
-          PopupMenuItem(
-            value: entry.$1,
-            height: 36,
-            child: Row(
-              children: [
-                if (entry.$1 == displayMode)
-                  Icon(
-                    Icons.check,
-                    size: 16,
-                    color: Theme.of(context).colorScheme.primary,
-                  )
-                else
-                  const SizedBox(width: 16),
-                const SizedBox(width: 8),
-                Icon(entry.$4, size: 16),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(entry.$2),
-                      Text(
-                        entry.$3,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.onSurface.withAlpha(128),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
+      items: permissionModeMenuItems(
+        context,
+        backend: backend,
+        displayMode: displayPermissionMode(mode, backend),
+      ),
     ).then((value) {
       if (value != null) provider.setPermissionMode(value);
     });
@@ -2791,84 +2383,6 @@ class _ChatScreenState extends State<_ChatScreen> {
           : null,
       autoCompact: !claude || provider.claudeAutoCompactEnabled,
       pendingWindow: claude ? provider.claudeAutoCompactWindowEffective : null,
-    );
-  }
-
-  Color _contextMeterColor(ContextMeter meter) => meter.fill >= 0.9
-      ? context.palette.shade(Colors.red, 300)
-      : meter.fill >= 0.7
-      ? context.palette.shade(Colors.orange, 300)
-      : Theme.of(context).colorScheme.onSurface.withAlpha(215);
-
-  /// The header's context meter: how close the session is to compacting,
-  /// with the numbers under it. The whole block opens the context dialog.
-  Widget _buildUsageIndicator(
-    ChatProvider provider,
-    Map<String, dynamic> usage,
-  ) {
-    final meter = _contextMeter(provider, usage);
-    final onSurface = Theme.of(context).colorScheme.onSurface;
-    final muted = onSurface.withAlpha(150);
-    final color = meter == null ? muted : _contextMeterColor(meter);
-    final percent = meter == null ? null : (meter.fill * 100).round();
-    final detail = AppPlatform.isWindows
-        ? 'Click for details'
-        : 'Tap for details';
-    return Tooltip(
-      message: meter == null
-          ? 'Context details'
-          : meter.compactAt != null
-          ? 'Context: $percent% of the way to compaction'
-          : 'Context: $percent% full',
-      child: InkWell(
-        key: const ValueKey('session-header-usage'),
-        onTap: () => _showContextDialog(usage),
-        borderRadius: BorderRadius.circular(6),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                if (meter != null)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '$percent%',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: color,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      ContextMeterBar(meter: meter, color: color),
-                    ],
-                  ),
-                const SizedBox(height: 3),
-                Text(
-                  meter == null
-                      ? detail
-                      : '${formatCompactCount(meter.usedTokens)} / '
-                            '${formatCompactCount(meter.limit)}',
-                  style: TextStyle(fontSize: 11, color: muted),
-                ),
-                if (meter != null)
-                  Text(
-                    detail,
-                    style: TextStyle(
-                      fontSize: 9.5,
-                      color: muted.withAlpha(110),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 
@@ -3446,41 +2960,6 @@ class _ChatScreenState extends State<_ChatScreen> {
     );
   }
 
-  Widget _buildConnectionIndicator(ConnectionStatus status) {
-    Color color;
-    String tooltip;
-    switch (status) {
-      case ConnectionStatus.connected:
-        color = context.palette.success;
-        tooltip = 'Connected';
-        break;
-      case ConnectionStatus.connecting:
-        color = context.palette.warning;
-        tooltip = 'Connecting...';
-        break;
-      case ConnectionStatus.disconnected:
-        color = Colors.grey;
-        tooltip = 'Disconnected';
-        break;
-      case ConnectionStatus.error:
-        color = context.palette.danger;
-        tooltip = 'Connection error';
-        break;
-    }
-
-    return Padding(
-      padding: const EdgeInsets.only(right: 12),
-      child: Tooltip(
-        message: tooltip,
-        child: Container(
-          width: 10,
-          height: 10,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-      ),
-    );
-  }
-
   Future<void> _showVoicePicker(
     BuildContext context,
     ChatProvider provider,
@@ -3755,28 +3234,6 @@ class _ChatScreenState extends State<_ChatScreen> {
         SnackBar(content: Text('$error'.replaceFirst('Exception: ', ''))),
       );
     }
-  }
-
-  /// Derive a friendly model name from the model ID value.
-  /// e.g. "claude-sonnet-4-5-20250929" -> "Sonnet 4.5"
-  ///      "claude-opus-4-6" -> "Opus 4.6"
-  ///      "claude-haiku-4-5-20251001" -> "Haiku 4.5"
-  String _modelName(String modelId) {
-    // Strip "claude-" prefix
-    var s = modelId.replaceFirst(RegExp(r'^claude-'), '');
-    // Strip date suffix (e.g. "-20250929")
-    s = s.replaceFirst(RegExp(r'-\d{8}$'), '');
-    // Parse family and version: "sonnet-4-5" -> family=sonnet, major=4, minor=5
-    final match = RegExp(r'^(\w+)-(\d+)-(\d+)').firstMatch(s);
-    if (match != null) {
-      final family = match.group(1)!;
-      final major = match.group(2)!;
-      final minor = match.group(3)!;
-      return '${family[0].toUpperCase()}${family.substring(1)} $major.$minor';
-    }
-    // Fallback: just capitalize
-    if (s.isNotEmpty) return s[0].toUpperCase() + s.substring(1);
-    return modelId;
   }
 
   Widget _buildRateLimitBanner(HarnessRateLimit limit) {
@@ -4326,10 +3783,4 @@ class _ComposerSlot extends StatelessWidget {
       child: FittedBox(child: slot),
     );
   }
-}
-
-class _PermTheme {
-  final Color barColor;
-  final Color textColor;
-  const _PermTheme(this.barColor, this.textColor);
 }

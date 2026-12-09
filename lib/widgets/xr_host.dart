@@ -124,7 +124,9 @@ class _XrWindowFrame extends StatelessWidget {
         color: Colors.black,
         child: Column(
           children: [
-            _XrWindowHeader(window: window),
+            // A chat draws the app window's chat header itself.
+            if (window.kind != XrWindowKind.chat)
+              _XrWindowHeader(title: window.windowTitle),
             Expanded(
               child: Navigator(
                 key: ValueKey('${window.id}:$projectId'),
@@ -139,79 +141,31 @@ class _XrWindowFrame extends StatelessWidget {
   }
 }
 
-/// An extra window's title bar. A chat's shows its session's current title
-/// and whether it is working, and opens the chat in the app window.
+/// An extra window's title bar, for windows other than chats.
 class _XrWindowHeader extends StatelessWidget {
-  const _XrWindowHeader({required this.window});
+  const _XrWindowHeader({required this.title});
 
-  final XrWindow window;
+  final String title;
 
   @override
-  Widget build(BuildContext context) {
-    final serverId = window.serverId;
-    final sessionId = window.sessionId;
-    final session = sessionId == null
-        ? null
-        : context.select<ChatProvider, Session?>(
-            (p) => p.sessions
-                .where((s) => s.id == sessionId && s.serverId == serverId)
-                .firstOrNull,
-          );
-    final title = session != null && session.title.isNotEmpty
-        ? session.title
-        : window.windowTitle;
-    final scale = XrController.shared.available ? 1.4 : 1.0;
-    return Container(
-      height: 44,
-      padding: const EdgeInsets.only(left: 14, right: 4),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: Colors.white12)),
+  Widget build(BuildContext context) => Container(
+    height: 44,
+    padding: const EdgeInsets.symmetric(horizontal: 14),
+    alignment: Alignment.centerLeft,
+    decoration: const BoxDecoration(
+      border: Border(bottom: BorderSide(color: Colors.white12)),
+    ),
+    child: Text(
+      title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(
+        color: Colors.white,
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
       ),
-      child: Row(
-        children: [
-          if (session != null) ...[
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: session.running
-                    ? Theme.of(context).colorScheme.primary
-                    : Colors.white24,
-              ),
-            ),
-            const SizedBox(width: 10),
-          ],
-          Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          if (serverId != null && sessionId != null)
-            IconButton(
-              tooltip: 'Open in the app window',
-              constraints: BoxConstraints.tight(Size.square(40 * scale)),
-              padding: EdgeInsets.zero,
-              iconSize: 20 * scale,
-              color: Colors.white70,
-              icon: const Icon(Icons.open_in_new),
-              onPressed: () => openSessionInAppWindow(
-                context.read<ChatProvider>(),
-                serverId,
-                sessionId,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
+    ),
+  );
 }
 
 /// The minimized app: up to [XrController.stripRows] sessions with what
