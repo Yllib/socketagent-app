@@ -105,7 +105,7 @@ class XrController extends ChangeNotifier {
   static final XrController shared = XrController._();
 
   static const _channel = MethodChannel('com.socketagent.app/xr');
-  static const _prefsKey = 'xr.layout.v1';
+  static const _prefsKey = 'xr.layout.v2';
   static const double stripHeader = 34;
   static const double stripRowHeight = 44;
   static const int stripRows = 6;

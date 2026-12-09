@@ -27,6 +27,7 @@ import androidx.xr.scenecore.MovableComponent
 import androidx.xr.scenecore.PanelEntity
 import androidx.xr.scenecore.ResizableComponent
 import androidx.xr.scenecore.ResizeEvent
+import androidx.xr.scenecore.Space
 import androidx.xr.scenecore.scene
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.android.FlutterImageView
@@ -164,12 +165,12 @@ class XrBridge(
     private fun onMoved(moved: XrWindow) {
         val xr = session() ?: return
         val main = xr.scene.mainPanelEntity
+        reattach(moved.panel, main)
         val others = windows.values.filter { it !== moved }.map { it.panel } + main
-        snap(moved.panel, others)
-        val relative = main.getPose().inverse.compose(moved.panel.getPose())
+        snap(moved.panel, main, others)
         channel.invokeMethod(
             "windowMoved",
-            mapOf("id" to moved.id, "pose" to relative.toList()),
+            mapOf("id" to moved.id, "pose" to moved.panel.getPose().toList()),
         )
     }
 
@@ -220,17 +221,31 @@ private const val SNAP_DISTANCE = 0.08f
 private const val SNAP_GAP = 0.01f
 
 /**
+ * Keeps [panel] a child of the app window [main], so it moves and scales
+ * with it. A system move may hand the panel to another parent; this puts it
+ * back where it was let go.
+ */
+private fun reattach(panel: PanelEntity, main: PanelEntity) {
+    if (panel.parent === main) return
+    val local = main.getPose(Space.ACTIVITY).inverse.compose(panel.getPose(Space.ACTIVITY))
+    val scale = main.getScale(Space.ACTIVITY)
+    panel.parent = main
+    panel.setPose(Pose(local.translation / scale, local.rotation))
+}
+
+/**
  * Moves [panel] flush against the nearest left or right side of [others]
  * when one is within [SNAP_DISTANCE], top edges aligned and facing the same
- * way. Leaves it where it is otherwise.
+ * way. Leaves it where it is otherwise. Poses are in the app window
+ * [main]'s frame, which every window is a child of.
  */
-private fun snap(panel: PanelEntity, others: List<PanelEntity>) {
+private fun snap(panel: PanelEntity, main: PanelEntity, others: List<PanelEntity>) {
     val pose = panel.getPose()
     val size = panel.size
     var best: Pose? = null
     var bestDistance = SNAP_DISTANCE
     for (other in others) {
-        val otherPose = other.getPose()
+        val otherPose = if (other === main) Pose.Identity else other.getPose()
         val otherSize = other.size
         // Where the moved panel sits in the other panel's frame.
         val local = otherPose.inverse.compose(pose).translation
@@ -255,12 +270,13 @@ private fun snap(panel: PanelEntity, others: List<PanelEntity>) {
 private class XrWindow(
     val id: String,
     val panel: PanelEntity,
+    private val main: PanelEntity,
     private val view: CanvasWindowView,
 ) {
     fun update(spec: WindowSpec) {
         if (spec.rect != view.rect) {
             view.rect = Rect(spec.rect)
-            panel.sizeInPixels = IntSize2d(spec.rect.width(), spec.rect.height())
+            panel.matchScale(main, IntSize2d(spec.rect.width(), spec.rect.height()))
             view.invalidate()
         }
     }
@@ -283,14 +299,16 @@ private class XrWindow(
             val scene = xr.scene
             val main = scene.mainPanelEntity
             val size = IntSize2d(spec.rect.width(), spec.rect.height())
-            val panel = PanelEntity.create(xr, view, size, spec.title, Pose.Identity, scene.activitySpace)
+            // A child of the app window, so it follows the window's place and
+            // scale, which change when Full Space starts.
+            val panel = PanelEntity.create(xr, view, size, spec.title, Pose.Identity, main)
+            panel.matchScale(main, size)
             // A saved pose is relative to the app window; a new window opens to its right.
-            val relative = spec.pose ?: Pose(
-                Vector3(main.size.width / 2 + SNAP_GAP + panel.size.width / 2, 0f, 0f),
+            panel.setPose(
+                spec.pose ?: Pose(Vector3(main.size.width / 2 + SNAP_GAP + panel.size.width / 2, 0f, 0f)),
             )
-            panel.setPose(main.getPose().compose(relative))
             mode.mirrors.add(view)
-            val window = XrWindow(spec.id, panel, view)
+            val window = XrWindow(spec.id, panel, main, view)
             val movable = MovableComponent.createSystemMovable(xr)
             movable.addMoveListener(ContextCompat.getMainExecutor(context), object : EntityMoveListener {
                 override fun onMoveEnd(entity: Entity, finalInputRay: Ray, finalPose: Pose, finalScale: Float, updatedParent: Entity?) {
@@ -314,6 +332,23 @@ private class XrWindow(
             return window
         }
     }
+}
+
+/**
+ * Sizes this panel to [pixels] at the app window's meters per pixel, so a
+ * window's text is the same size as the app's. A new panel otherwise gets
+ * the system's default density, which made it tiny.
+ */
+private fun PanelEntity.matchScale(main: PanelEntity, pixels: IntSize2d) {
+    sizeInPixels = pixels
+    val metersPerPixel = main.size.width / main.sizeInPixels.width
+    size = FloatSize2d(pixels.width * metersPerPixel, pixels.height * metersPerPixel)
+    Log.i(
+        "XrBridge",
+        "window ${pixels.width}x${pixels.height}px -> ${size.width}x${size.height}m " +
+            "(${sizeInPixels.width}x${sizeInPixels.height}px); app " +
+            "${main.sizeInPixels.width}x${main.sizeInPixels.height}px ${main.size.width}x${main.size.height}m",
+    )
 }
 
 /** Draws [rect] of the canvas and forwards input into it. */
