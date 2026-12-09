@@ -131,4 +131,14 @@ class SessionState {
   Timer? transcriptViewTimer;
   DateTime lastTranscriptViewAt = DateTime.fromMillisecondsSinceEpoch(0);
   String? lastTranscriptViewSuggestion;
+
+  /// Stops this chat's timers when its window closes.
+  void cancelTimers() {
+    promptRuntimeTimer?.cancel();
+    initialHistoryTimeout?.cancel();
+    apiRetryTimer?.cancel();
+    rawThrottle?.cancel();
+    htmlPlanListTimeout?.cancel();
+    transcriptViewTimer?.cancel();
+  }
 }

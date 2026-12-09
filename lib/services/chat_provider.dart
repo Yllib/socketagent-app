@@ -529,7 +529,11 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Backwards-compat getter — routes to active server's WebSocketService.
   /// Most existing _ws.send() calls work unchanged through this.
-  WebSocketService get _ws => _connMgr.active ?? _fallbackWs;
+  WebSocketService get _ws =>
+      (_windowState == null
+          ? _connMgr.active
+          : _connMgr.getConnection(_windowState!.serverId ?? '')) ??
+      _fallbackWs;
   WebSocketService get _sessionWs {
     final serverId = _activeSessionServerId;
     if (serverId != null && serverId.isNotEmpty) {
@@ -539,11 +543,12 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   bool _sendToActiveSessionServer(Map<String, dynamic> message) {
-    final serverId = _activeSessionServerId ?? _connMgr.activeServerId;
+    final serverId = _activeSessionServerId ?? _activeServerId;
+    final scoped = _withSessionTarget(message, serverId);
     if (serverId != null && serverId.isNotEmpty) {
-      return _connMgr.sendToServer(serverId, message);
+      return _connMgr.sendToServer(serverId, scoped);
     }
-    return _ws.send(message);
+    return _ws.send(scoped);
   }
 
   /// Dummy WebSocketService for when no server is active (avoids null crashes).
@@ -598,7 +603,89 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// The open chat's fields. The getters and setters below keep the
   /// handlers written against single-chat field names.
   final SessionState _primaryState = SessionState();
-  SessionState get _state => _primaryState;
+
+  /// Zone key for the chat a handler or command acts on. Inside
+  /// [inSession] every field getter, server lookup and send resolves to
+  /// that window's chat, across awaits and timers started there.
+  static final Object _stateZoneKey = Object();
+
+  /// The window chat in scope, or null for the open chat.
+  SessionState? get _windowState {
+    final state = Zone.current[_stateZoneKey];
+    return state is SessionState ? state : null;
+  }
+
+  SessionState get _state => _windowState ?? _primaryState;
+
+  /// The server of the chat in scope: a window's own computer, else the
+  /// app's active one.
+  String? get _activeServerId =>
+      _windowState?.serverId ?? _connMgr.activeServerId;
+
+  /// Sends [message] to the chat in scope's computer, naming its session on
+  /// requests that act on one.
+  bool _send(Map<String, dynamic> message) {
+    final serverId = _activeServerId;
+    final scoped = _withSessionTarget(message, serverId);
+    if (serverId == null || serverId.isEmpty) return _connMgr.send(scoped);
+    return _connMgr.sendToServer(serverId, scoped);
+  }
+
+  /// Requests the server applies to the connection's open session unless
+  /// they name one. With windows, that open session is whichever chat
+  /// resumed last, so the app names it whenever the server reads the name.
+  static const _sessionScopedRequests = {
+    'background_task',
+    'codex_collaboration_modes',
+    'consume_codex_reset',
+    'get_claude_usage',
+    'get_codex_status',
+    'get_context_usage',
+    'get_gemini_usage',
+    'interrupt',
+    'mcp_login',
+    'mcp_reconnect',
+    'mcp_status',
+    'mcp_toggle',
+    'retract_queued_prompt',
+    'rewind',
+    'set_claude_auto_compact',
+    'set_claude_auto_compact_window',
+    'set_codex_collaboration_mode',
+    'set_codex_fast_mode',
+    'set_effort',
+    'set_model',
+    'set_permission_mode',
+    'set_thinking',
+    'skills_list',
+    'stop_monitor',
+    'stop_task',
+  };
+  final Map<String, int> _serverMultiSessionVersions = {};
+
+  Map<String, dynamic> _withSessionTarget(
+    Map<String, dynamic> message,
+    String? serverId,
+  ) {
+    final sessionId = _activeSessionId;
+    if (sessionId == null ||
+        message.containsKey('sessionId') ||
+        !_sessionScopedRequests.contains(message['type']) ||
+        (_serverMultiSessionVersions[serverId] ?? 0) < 1) {
+      return message;
+    }
+    return {...message, 'sessionId': sessionId};
+  }
+
+  /// Runs [body] against [state]'s chat instead of the open chat. Getters
+  /// read it, commands act on it and their replies land in it.
+  R inSession<R>(SessionState state, R Function() body) =>
+      _inState(state, body);
+
+  R _inState<R>(SessionState? state, R Function() body) =>
+      identical(state, _primaryState) || identical(state, _windowState)
+      ? body()
+      : runZoned(body, zoneValues: {_stateZoneKey: state});
   List<ChatMessage> get _messages => _state.messages;
   set _messages(List<ChatMessage> value) => _state.messages = value;
   List<Map<String, dynamic>> get _todos => _state.todos;
@@ -992,8 +1079,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   List<OutgoingRequest> get activeDeliveryProblems =>
       _pendingPromptDispatches.values.where((request) {
         if (deliveryProblem(request.id) == null ||
-            request.serverId !=
-                (_activeSessionServerId ?? _connMgr.activeServerId)) {
+            request.serverId != (_activeSessionServerId ?? _activeServerId)) {
           return false;
         }
         final sessionId = request.payload['sessionId'];
@@ -1222,7 +1308,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   Map<String, dynamic>? get codexStatus => _codexStatus;
   String? get activeSessionId => _activeSessionId;
   String? get activeSessionServerId =>
-      _activeSessionServerId ?? _connMgr.activeServerId;
+      _activeSessionServerId ?? _activeServerId;
   String? get activeSessionCwd => _activeSessionCwd;
   String? get activeSessionTitle => _activeSessionTitle;
 
@@ -1330,7 +1416,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
             _activeSessionServerId == null ||
             serverId == _activeSessionServerId)) {
       final runtimeServerId =
-          serverId ?? _activeSessionServerId ?? _connMgr.activeServerId;
+          serverId ?? _activeSessionServerId ?? _activeServerId;
       final liveRunning = _sessionLiveState.isRunning(
         runtimeServerId,
         sessionId,
@@ -1511,7 +1597,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     _chatScreenVisible = chatScreenVisible;
     final resolvedServerId = sessionId == null || !chatScreenVisible
         ? null
-        : serverId ?? _connMgr.activeServerId;
+        : serverId ?? _activeServerId;
     _viewingSessionId = chatScreenVisible ? sessionId : null;
     _viewingServerId = resolvedServerId;
     if (chatScreenVisible && sessionId != null) {
@@ -1559,7 +1645,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Record a CWD as recently used (sends to server for persistence).
   void addRecentCwd(String path, {String? serverId}) {
-    final sid = serverId ?? _connMgr.activeServerId;
+    final sid = serverId ?? _activeServerId;
     if (sid != null) {
       _connMgr.sendToServer(sid, {'type': 'add_recent_cwd', 'cwd': path});
     }
@@ -1575,7 +1661,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Remove a CWD from the recent list (sends to server for persistence).
   void removeRecentCwd(String path, {String? serverId}) {
-    final sid = serverId ?? _connMgr.activeServerId;
+    final sid = serverId ?? _activeServerId;
     if (sid != null) {
       _connMgr.sendToServer(sid, {'type': 'remove_recent_cwd', 'cwd': path});
     }
@@ -1591,7 +1677,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     int cols = 100,
     int rows = 30,
   }) {
-    final sid = serverId ?? _connMgr.activeServerId;
+    final sid = serverId ?? _activeServerId;
     if (sid == null || sid.isEmpty) return;
     _terminalServerId = sid;
     _connMgr.sendToServer(sid, {
@@ -1604,7 +1690,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   void sendTerminalInput(String data, {String? serverId}) {
     if (data.isEmpty) return;
-    final sid = serverId ?? _terminalServerId ?? _connMgr.activeServerId;
+    final sid = serverId ?? _terminalServerId ?? _activeServerId;
     if (sid == null || sid.isEmpty) return;
     _connMgr.sendToServer(sid, {'type': 'terminal_input', 'data': data});
   }
@@ -1614,7 +1700,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     required int rows,
     String? serverId,
   }) {
-    final sid = serverId ?? _terminalServerId ?? _connMgr.activeServerId;
+    final sid = serverId ?? _terminalServerId ?? _activeServerId;
     if (sid == null || sid.isEmpty) return;
     _connMgr.sendToServer(sid, {
       'type': 'terminal_resize',
@@ -1630,7 +1716,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void killTerminal({String? serverId}) {
-    final sid = serverId ?? _terminalServerId ?? _connMgr.activeServerId;
+    final sid = serverId ?? _terminalServerId ?? _activeServerId;
     if (sid == null || sid.isEmpty) return;
     _connMgr.sendToServer(sid, {'type': 'terminal_kill'});
   }
@@ -1741,7 +1827,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     bool sync = true,
   }) {
     if (sessionId == null || sessionId.isEmpty) return;
-    final sid = serverId ?? _connMgr.activeServerId ?? '';
+    final sid = serverId ?? _activeServerId ?? '';
     final config = sid.isEmpty
         ? null
         : _serverConfigs.where((c) => c.id == sid).firstOrNull;
@@ -1769,7 +1855,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   }) {
     if (sessionId == null || sessionId.isEmpty) return;
     if (AppPlatform.isWindows && notifyCompletion) {
-      final sid = serverId ?? _connMgr.activeServerId ?? '';
+      final sid = serverId ?? _activeServerId ?? '';
       final running =
           _runningSessionNotifications[_runningSessionKey(sid, sessionId)];
       if (running != null &&
@@ -1800,7 +1886,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
           info.serverId: info.startedAt,
     };
     if (targets.isEmpty) {
-      targets[serverId ?? _connMgr.activeServerId ?? ''] = null;
+      targets[serverId ?? _activeServerId ?? ''] = null;
     }
     for (final key in matchingKeys) {
       _runningSessionNotifications.remove(key);
@@ -1878,7 +1964,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool _shouldDisplayForegroundPushNotification(Map<String, dynamic> data) {
     final kind = data['kind'] as String? ?? '';
     final pushServerId = data['serverId'] as String?;
-    final pendingServerId = _activeSessionServerId ?? _connMgr.activeServerId;
+    final pendingServerId = _activeSessionServerId ?? _activeServerId;
     if (_appInForeground &&
         _chatScreenVisible &&
         isPendingNewSession &&
@@ -2137,7 +2223,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     });
     _markSessionRunning(
       _activeSessionId,
-      serverId: _connMgr.activeServerId,
+      serverId: _activeServerId,
       titleOverride: titleOverride,
       startedAt: _currentPromptStartedAt,
       compacting: _isCompacting,
@@ -2153,7 +2239,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   List<Map<String, dynamic>> get codexCollaborationModes {
-    final serverId = _connMgr.activeServerId ?? _serverConfigs.firstOrNull?.id;
+    final serverId = _activeServerId ?? _serverConfigs.firstOrNull?.id;
     if (serverId == null) {
       return const [
         {'id': 'default', 'name': 'Default'},
@@ -2200,7 +2286,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       return result;
     }
     if (_activeSessionBackend == 'codex') {
-      final serverId = _connMgr.activeServerId;
+      final serverId = _activeServerId;
       if (serverId == null) return const [];
       final nativeCommands = (_codexSlashCommandsByServer[serverId] ?? const [])
           .map((command) {
@@ -2298,7 +2384,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       merged[(command['name'] as String).toLowerCase()] = command;
     }
 
-    final serverId = _connMgr.activeServerId;
+    final serverId = _activeServerId;
     final skills = serverId == null
         ? const <Map<String, dynamic>>[]
         : _skillsByServer[serverId] ?? const <Map<String, dynamic>>[];
@@ -2376,9 +2462,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   int? get claudeAutoCompactWindowOverride => _claudeAutoCompactWindowOverride;
   int? get claudeAutoCompactWindowEffective =>
       _claudeAutoCompactWindowOverride ??
-      serverClaudeAutoCompactWindow(
-        _activeSessionServerId ?? _connMgr.activeServerId,
-      );
+      serverClaudeAutoCompactWindow(_activeSessionServerId ?? _activeServerId);
   Map<String, dynamic> get thinking => _thinking;
   Map<String, Map<String, dynamic>> get backgroundTasks => _backgroundTasks;
 
@@ -2581,7 +2665,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   WebSocketService get ws => _ws;
   ConnectionManager get connMgr => _connMgr;
   List<ServerConfig> get serverConfigs => _serverConfigs;
-  String? get activeServerId => _connMgr.activeServerId;
+  String? get activeServerId => _activeServerId;
   Map<String, dynamic>? get lastCwdCheck => _lastCwdCheck;
 
   ConnectionStatus sessionServerStatus(Session session) {
@@ -2612,7 +2696,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool get activeSessionWaitingOnAgent =>
       !_isProcessing &&
       _waitingSessionKeys.contains(
-        '${_activeSessionServerId ?? _connMgr.activeServerId ?? ''}'
+        '${_activeSessionServerId ?? _activeServerId ?? ''}'
         '\u0001$_activeSessionId',
       );
 
@@ -2689,7 +2773,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     _kokoroServerEngine.playbackState.addListener(_onTtsPlaybackChanged);
     _kokoroDeviceEngine.playbackState.addListener(_onTtsPlaybackChanged);
     _elevenLabsEngine.playbackState.addListener(_onTtsPlaybackChanged);
-    _kokoroServerEngine.sendToServer = (msg) => _connMgr.send(msg);
+    _kokoroServerEngine.sendToServer = (msg) => _send(msg);
     WidgetsBinding.instance.addObserver(this);
     PushNotificationService.onTokenRefresh = _handlePushTokenRefresh;
     PushNotificationService.shouldDisplayForegroundNotification =
@@ -2727,7 +2811,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void notifyListeners() {
-    _watchTranscriptViews();
+    _inState(null, _watchTranscriptViews);
     if (BoardStore.shared.secrets.isNotEmpty || _sentBoardGrants.isNotEmpty) {
       _scheduleBoardGrants();
     }
@@ -2735,6 +2819,117 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       _keepPendingInjectedMessagesAtEnd();
     }
     super.notifyListeners();
+  }
+
+  /// Applies a computer's heartbeat to the chat in scope: whether its
+  /// session runs or compacts, its monitors, background tasks and model.
+  void _applyStatusSyncToChat(Map<String, dynamic> msg) {
+    final runningSessions = (msg['runningSessions'] as List?)
+        ?.map((e) => e.toString())
+        .toSet();
+    final compactingSessions = (msg['compactingSessions'] as List?)
+        ?.map((e) => e.toString())
+        .toSet();
+    final notificationSuppressedSessions =
+        (msg['notificationSuppressedSessions'] as List?)
+            ?.map((e) => e.toString())
+            .toSet();
+    final waitingSessions = (msg['waitingSessions'] as List?)
+        ?.map((e) => e.toString())
+        .toSet();
+    // Check if THIS session is running, not just any session
+    final serverActiveStartedAt = _activeStartedAtFromStatusSync(msg);
+    final serverSaysCompacting =
+        compactingSessions != null &&
+        _activeSessionId != null &&
+        compactingSessions.contains(_activeSessionId);
+    final serverSuppressesOngoing =
+        notificationSuppressedSessions != null &&
+        _activeSessionId != null &&
+        notificationSuppressedSessions.contains(_activeSessionId);
+    final rawActiveSessionTitle = msg['sessionTitles'] is Map
+        ? (msg['sessionTitles'] as Map)[_activeSessionId]?.toString()
+        : null;
+    final serverActiveSessionTitle =
+        rawActiveSessionTitle?.trim().isNotEmpty == true
+        ? rawActiveSessionTitle!.trim()
+        : null;
+    bool serverSaysRunning;
+    if (runningSessions != null) {
+      // Modern server sends a per-session list. Our session is running
+      // iff it's in the list. If we don't have a session id yet (e.g.,
+      // brand-new codex session before thread.started fires), it can't
+      // be in the list, so we are NOT running — falling back to the
+      // global msg['running'] would wrongly inherit another session's
+      // running state and trip the "queued:next" UI on the first send.
+      // A supervisor waiting on delegated agents is listed too, but
+      // its own agent is idle, so a prompt now is not queued.
+      serverSaysRunning =
+          _activeSessionId != null &&
+          runningSessions.contains(_activeSessionId) &&
+          !(waitingSessions?.contains(_activeSessionId) ?? false);
+    } else {
+      // Pre-runningSessions servers: best effort with the global flag.
+      serverSaysRunning = msg['running'] == true;
+    }
+    serverSaysRunning = serverSaysRunning || serverSaysCompacting;
+    // A heartbeat describing the moment before prompt acceptance must
+    // never cancel the prompt the user just submitted. Explicit
+    // prompt_failed/result events terminate this state instead of a
+    // wall-clock guess.
+    if (!serverSaysRunning && _isProcessing && _processingSetAt != null) {
+      // Keep _isProcessing true — server has not acknowledged start yet.
+    } else {
+      _isProcessing = serverSaysRunning;
+      if (serverSaysRunning) _processingSetAt = null; // server confirmed
+    }
+    final serverTaskIds =
+        (msg['backgroundTaskIds'] as List?)?.map((e) => e.toString()).toSet() ??
+        <String>{};
+    final durableMonitors = msg['durableMonitors'] as List?;
+    if (durableMonitors != null && _activeSessionId != null) {
+      for (final rawMonitor in durableMonitors) {
+        if (rawMonitor is! Map ||
+            rawMonitor['sessionId']?.toString() != _activeSessionId) {
+          continue;
+        }
+        final taskId = rawMonitor['taskId']?.toString() ?? '';
+        if (taskId.isEmpty) continue;
+        _backgroundTasks[taskId] = {
+          ...?_backgroundTasks[taskId],
+          'status': 'running',
+          'summary':
+              rawMonitor['description']?.toString() ?? 'Monitored process',
+          'isMonitor': true,
+          'startedAt': rawMonitor['startedAt']?.toString(),
+        };
+      }
+    }
+    if (!_isProcessing) {
+      _isCompacting = false;
+      _stopPromptRuntime();
+      _closeLiveStreamsForParent(null);
+      settleIdleToolCards(_messages, activeBackgroundTaskIds: serverTaskIds);
+    } else {
+      _isCompacting = serverSaysCompacting;
+      _startPromptRuntime(
+        startedAt: serverActiveStartedAt,
+        replace: serverActiveStartedAt != null,
+        titleOverride: serverActiveSessionTitle,
+        suppressOngoingNotification: serverSuppressesOngoing,
+      );
+    }
+    // Reconcile background tasks — remove any not reported by server
+    _backgroundTasks.removeWhere((id, _) => !serverTaskIds.contains(id));
+    if (msg['backgroundTaskIds'] is List) {
+      _settleTasksMissingFromServer(serverTaskIds);
+    }
+    // Update session model from heartbeat
+    final sessionModels = msg['sessionModels'] as Map<String, dynamic>?;
+    if (sessionModels != null && _activeSessionId != null) {
+      final model = sessionModels[_activeSessionId] as String?;
+      if (model != null) _sessionModel = model;
+    }
   }
 
   bool _isPendingInjectedMessage(ChatMessage m) {
@@ -2796,7 +2991,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// 40 seconds later. Ask the server for its status: a reply proves the
   /// socket is live and changes nothing on screen, and silence reconnects.
   Future<void> _checkConnectionAfterIdle() async {
-    final serverId = _connMgr.activeServerId;
+    final serverId = _activeServerId;
     final ws = serverId == null ? null : _connMgr.getConnection(serverId);
     // A socket that already knows it is down is reconnecting on its own.
     if (serverId == null ||
@@ -2828,7 +3023,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     _foregroundResumeTimer?.cancel();
     _foregroundResumeTimer = Timer(const Duration(milliseconds: 250), () {
       final sessionId = _activeSessionId;
-      final serverId = _connMgr.activeServerId;
+      final serverId = _activeServerId;
       if (sessionId == null || serverId == null) return;
 
       final ws = _connMgr.getConnection(serverId);
@@ -4278,7 +4473,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       if (serverId != null) {
         _connMgr.sendToServer(serverId, msg);
       } else {
-        _connMgr.send(msg);
+        _send(msg);
       }
     }
 
@@ -4300,7 +4495,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       'voice': _kokoroServerEngine.selectedVoice?.id ?? 'af_heart',
     });
     final config = _serverConfigs
-        .where((item) => item.id == (serverId ?? _connMgr.activeServerId))
+        .where((item) => item.id == (serverId ?? _activeServerId))
         .firstOrNull;
     if (config != null && config.systemPrompt.isNotEmpty) {
       sendTo({
@@ -4324,7 +4519,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     // Resume active session only on the server that owns it
     if (_activeSessionId != null &&
         serverId != null &&
-        serverId == _connMgr.activeServerId) {
+        serverId == _activeServerId) {
       final sessionId = _activeSessionId!;
       final historyRequestId =
           _initialHistoryRequestId ?? _beginInitialHistoryRequest(sessionId);
@@ -4414,8 +4609,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   void _restoreOutgoingBubbles() {
     for (final request in _pendingPromptDispatches.values) {
       if (request.payload['type'] != 'prompt' ||
-          request.serverId !=
-              (_activeSessionServerId ?? _connMgr.activeServerId) ||
+          request.serverId != (_activeSessionServerId ?? _activeServerId) ||
           request.payload['sessionId'] != _activeSessionId ||
           _messages.any(
             (m) =>
@@ -4577,6 +4771,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _drainOutgoingQueue() async {
+    if (_windowState != null) return _inState(null, _drainOutgoingQueue);
     await _outgoingReady;
     if (_outgoingDisposed) return;
     if (_drainingOutgoing) {
@@ -4642,89 +4837,101 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
           continue;
         }
         _outgoingSentAt[request.id] = DateTime.now();
-        final bubble =
-            _messages.where((m) => m.id == request.id).firstOrNull ??
-            ChatMessage(
-              id: request.id,
-              sender: MessageSender.user,
-              type: MessageType.text,
-              timestamp: request.createdAt,
-              textContent: request.displayText,
-            );
-        try {
-          if (!await _deliverQueuedSecrets(request, bubble)) continue;
-          if (!_pendingPromptDispatches.containsKey(request.id)) continue;
-          for (var i = 0; i < request.files.length; i++) {
-            final file = request.files[i];
-            if (file['serverPath'] != null) continue;
-            file['serverPath'] = await _uploadFromPath(
-              path: file['path'] as String,
-              name: file['name'] as String,
-              progressTarget: bubble,
-              targetServerId: request.serverId,
-              targetSessionId: request.payload['sessionId'] as String?,
-              targetCwd: request.payload['cwd'] as String?,
-              progressBase: i / request.files.length,
-              progressSpan: 1 / request.files.length,
-            );
-            if (!_pendingPromptDispatches.containsKey(request.id)) break;
-            await _outgoingQueue.save(request);
-            bubble.attachments = _outgoingAttachments(request);
-            notifyListeners();
-          }
-          if (!_pendingPromptDispatches.containsKey(request.id)) continue;
-          if ((request.files.isNotEmpty || request.secrets.isNotEmpty) &&
-              request.payload['attachmentsPrepared'] != true) {
-            request.payload['text'] = [
-              for (final file in request.files)
-                '[Attached file: ${file['serverPath']}]',
-              for (final secret in request.secrets)
-                if (secret.saved case final saved?)
-                  '[Attached secret: ${jsonEncode({'label': saved.label, 'scope': saved.scope, 'envHint': saved.envHint, 'filePath': saved.filePath})}]',
-              request.payload['text'],
-            ].join('\n');
-            request.payload['attachmentsPrepared'] = true;
-            await _outgoingQueue.save(request);
-          }
-          bubble.attachments = _outgoingAttachments(request);
-          bubble.uploadProgress = null;
-          if (!_pendingPromptDispatches.containsKey(request.id) ||
-              _outgoingDisposed) {
-            continue;
-          }
-          _pendingCacheUserPromptContent[request.id] =
-              request.payload['text']?.toString() ?? '';
-          final sent = ws!.send(request.payload);
-          if (sent) _outgoingRetryErrors.remove(request.id);
-          if (sent &&
-              request.payload['type'] == 'prompt' &&
-              !_isProcessing &&
-              request.payload['sessionId'] == _activeSessionId &&
-              request.serverId ==
-                  (_activeSessionServerId ?? _connMgr.activeServerId)) {
-            _isProcessing = true;
-            _processingSetAt = DateTime.now();
-            _startPromptRuntime(startedAt: _processingSetAt!);
-          }
-        } catch (error) {
-          // Keep the staged files and prompt for the next connection/attempt.
-          bubble.uploadProgress = null;
-          final message = 'Not sent yet, will retry: $error';
-          if (_outgoingRetryErrors[request.id]?.message != message) {
-            _outgoingRetryErrors[request.id] = traceError(
-              'outbox_retry',
-              message,
-              serverId: request.serverId,
-              sessionId: request.payload['sessionId'] as String?,
-            );
-          }
-        }
+        final sessionId = request.payload['sessionId'] as String?;
+        await _inState(
+          _windowStateFor(request.serverId, sessionId),
+          () => _sendOutgoingRequest(request, ws!),
+        );
       }
     } finally {
       _drainingOutgoing = false;
       if (!_outgoingDisposed) {
         notifyListeners();
         if (_outgoingDrainRequested) unawaited(_drainOutgoingQueue());
+      }
+    }
+  }
+
+  /// Uploads [request]'s attachments and sends it, inside the chat it
+  /// belongs to so its bubble and run status update there.
+  Future<void> _sendOutgoingRequest(
+    OutgoingRequest request,
+    WebSocketService ws,
+  ) async {
+    final bubble =
+        _messages.where((m) => m.id == request.id).firstOrNull ??
+        ChatMessage(
+          id: request.id,
+          sender: MessageSender.user,
+          type: MessageType.text,
+          timestamp: request.createdAt,
+          textContent: request.displayText,
+        );
+    try {
+      if (!await _deliverQueuedSecrets(request, bubble)) return;
+      if (!_pendingPromptDispatches.containsKey(request.id)) return;
+      for (var i = 0; i < request.files.length; i++) {
+        final file = request.files[i];
+        if (file['serverPath'] != null) continue;
+        file['serverPath'] = await _uploadFromPath(
+          path: file['path'] as String,
+          name: file['name'] as String,
+          progressTarget: bubble,
+          targetServerId: request.serverId,
+          targetSessionId: request.payload['sessionId'] as String?,
+          targetCwd: request.payload['cwd'] as String?,
+          progressBase: i / request.files.length,
+          progressSpan: 1 / request.files.length,
+        );
+        if (!_pendingPromptDispatches.containsKey(request.id)) break;
+        await _outgoingQueue.save(request);
+        bubble.attachments = _outgoingAttachments(request);
+        notifyListeners();
+      }
+      if (!_pendingPromptDispatches.containsKey(request.id)) return;
+      if ((request.files.isNotEmpty || request.secrets.isNotEmpty) &&
+          request.payload['attachmentsPrepared'] != true) {
+        request.payload['text'] = [
+          for (final file in request.files)
+            '[Attached file: ${file['serverPath']}]',
+          for (final secret in request.secrets)
+            if (secret.saved case final saved?)
+              '[Attached secret: ${jsonEncode({'label': saved.label, 'scope': saved.scope, 'envHint': saved.envHint, 'filePath': saved.filePath})}]',
+          request.payload['text'],
+        ].join('\n');
+        request.payload['attachmentsPrepared'] = true;
+        await _outgoingQueue.save(request);
+      }
+      bubble.attachments = _outgoingAttachments(request);
+      bubble.uploadProgress = null;
+      if (!_pendingPromptDispatches.containsKey(request.id) ||
+          _outgoingDisposed) {
+        return;
+      }
+      _pendingCacheUserPromptContent[request.id] =
+          request.payload['text']?.toString() ?? '';
+      final sent = ws.send(request.payload);
+      if (sent) _outgoingRetryErrors.remove(request.id);
+      if (sent &&
+          request.payload['type'] == 'prompt' &&
+          !_isProcessing &&
+          request.payload['sessionId'] == _activeSessionId &&
+          request.serverId == (_activeSessionServerId ?? _activeServerId)) {
+        _isProcessing = true;
+        _processingSetAt = DateTime.now();
+        _startPromptRuntime(startedAt: _processingSetAt!);
+      }
+    } catch (error) {
+      // Keep the staged files and prompt for the next connection/attempt.
+      bubble.uploadProgress = null;
+      final message = 'Not sent yet, will retry: $error';
+      if (_outgoingRetryErrors[request.id]?.message != message) {
+        _outgoingRetryErrors[request.id] = traceError(
+          'outbox_retry',
+          message,
+          serverId: request.serverId,
+          sessionId: request.payload['sessionId'] as String?,
+        );
       }
     }
   }
@@ -4960,7 +5167,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     final error = TracedError(
       kind: kind,
       message: message,
-      serverId: serverId ?? _activeSessionServerId ?? _connMgr.activeServerId,
+      serverId: serverId ?? _activeSessionServerId ?? _activeServerId,
       sessionId: sessionId ?? _activeSessionId,
     );
     debugPrint('[Error ${error.id}] $kind: $message');
@@ -5879,12 +6086,22 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
 
     final messageSessionId = msg['sessionId'] as String?;
+    // A chat open in a window handles its own session's events.
+    if (_windowState == null) {
+      final window = _windowStateFor(
+        serverId,
+        messageSessionId ?? _outgoingSessionId(msg),
+      );
+      if (window != null) {
+        return _inState(window, () => _handleServerMessage(msg, serverId));
+      }
+    }
     _cacheDurableLiveEvent(msg, serverId);
     final isForActiveSession = sessionMessageBelongsToActiveChat(
       messageSessionId: messageSessionId,
       messageServerId: serverId,
       activeSessionId: _activeSessionId,
-      activeServerId: _activeSessionServerId ?? _connMgr.activeServerId,
+      activeServerId: _activeSessionServerId ?? _activeServerId,
     );
 
     // Messages that should be processed from ANY server
@@ -6002,8 +6219,8 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
         !isGlobalType &&
         !isForActiveSession &&
         serverId != null &&
-        _connMgr.activeServerId != null &&
-        serverId != _connMgr.activeServerId;
+        _activeServerId != null &&
+        serverId != _activeServerId;
     if (fromInactiveServer) {
       _handleNotificationOnlyServerMessage(type, msg, serverId);
       _ackDeferredSessionDelivery(msg, serverId);
@@ -6239,6 +6456,10 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
               _serverSessionTransferVersions[serverId] = sessionTransfer is Map
                   ? (sessionTransfer['version'] as num?)?.toInt() ?? 0
                   : 0;
+              final multiSession = msg['multiSession'];
+              _serverMultiSessionVersions[serverId] = multiSession is Map
+                  ? (multiSession['version'] as num?)?.toInt() ?? 0
+                  : 0;
               final sidePrompt = msg['sidePrompt'];
               _serverSidePromptVersions[serverId] = sidePrompt is Map
                   ? (sidePrompt['version'] as num?)?.toInt() ?? 0
@@ -6388,7 +6609,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
           }
         case 'codex_collaboration_modes':
           {
-            final key = serverId ?? _connMgr.activeServerId;
+            final key = serverId ?? _activeServerId;
             if (key != null) {
               final modes =
                   (msg['modes'] as List?)
@@ -7031,7 +7252,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
             msg['activeStartedAt'],
           );
           final runtimeServerId =
-              serverId ?? _activeSessionServerId ?? _connMgr.activeServerId;
+              serverId ?? _activeSessionServerId ?? _activeServerId;
           _sessionLiveState.setRunning(
             runtimeServerId,
             stateSessionId,
@@ -7382,10 +7603,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
             _isProcessing = statusSaysRunning;
           }
           if (!_isProcessing && !_awaitingPromptStart) {
-            _markSessionIdle(
-              _activeSessionId,
-              serverId: _connMgr.activeServerId,
-            );
+            _markSessionIdle(_activeSessionId, serverId: _activeServerId);
             _isCompacting = false;
             _stopPromptRuntime();
             _closeLiveStreamsForParent(null);
@@ -7396,7 +7614,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
           } else if (statusSaysRunning) {
             _markSessionRunning(
               _activeSessionId,
-              serverId: _connMgr.activeServerId,
+              serverId: _activeServerId,
               startedAt: serverActiveStartedAt,
               compacting: serverSaysCompacting,
             );
@@ -7539,107 +7757,14 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
                   notificationSuppressedSessions ?? const <String>{},
             );
           }
-          // Only process remaining status_sync fields from the active server
-          if (serverId != null && serverId != _connMgr.activeServerId) break;
-          // Check if THIS session is running, not just any session
-          final serverActiveStartedAt = _activeStartedAtFromStatusSync(msg);
-          final serverSaysCompacting =
-              compactingSessions != null &&
-              _activeSessionId != null &&
-              compactingSessions.contains(_activeSessionId);
-          final serverSuppressesOngoing =
-              notificationSuppressedSessions != null &&
-              _activeSessionId != null &&
-              notificationSuppressedSessions.contains(_activeSessionId);
-          final rawActiveSessionTitle = msg['sessionTitles'] is Map
-              ? (msg['sessionTitles'] as Map)[_activeSessionId]?.toString()
-              : null;
-          final serverActiveSessionTitle =
-              rawActiveSessionTitle?.trim().isNotEmpty == true
-              ? rawActiveSessionTitle!.trim()
-              : null;
-          bool serverSaysRunning;
-          if (runningSessions != null) {
-            // Modern server sends a per-session list. Our session is running
-            // iff it's in the list. If we don't have a session id yet (e.g.,
-            // brand-new codex session before thread.started fires), it can't
-            // be in the list, so we are NOT running — falling back to the
-            // global msg['running'] would wrongly inherit another session's
-            // running state and trip the "queued:next" UI on the first send.
-            // A supervisor waiting on delegated agents is listed too, but
-            // its own agent is idle, so a prompt now is not queued.
-            serverSaysRunning =
-                _activeSessionId != null &&
-                runningSessions.contains(_activeSessionId) &&
-                !(waitingSessions?.contains(_activeSessionId) ?? false);
-          } else {
-            // Pre-runningSessions servers: best effort with the global flag.
-            serverSaysRunning = msg['running'] == true;
-          }
-          serverSaysRunning = serverSaysRunning || serverSaysCompacting;
-          // A heartbeat describing the moment before prompt acceptance must
-          // never cancel the prompt the user just submitted. Explicit
-          // prompt_failed/result events terminate this state instead of a
-          // wall-clock guess.
-          if (!serverSaysRunning && _isProcessing && _processingSetAt != null) {
-            // Keep _isProcessing true — server has not acknowledged start yet.
-          } else {
-            _isProcessing = serverSaysRunning;
-            if (serverSaysRunning) _processingSetAt = null; // server confirmed
-          }
-          final serverTaskIds =
-              (msg['backgroundTaskIds'] as List?)
-                  ?.map((e) => e.toString())
-                  .toSet() ??
-              <String>{};
-          final durableMonitors = msg['durableMonitors'] as List?;
-          if (durableMonitors != null && _activeSessionId != null) {
-            for (final rawMonitor in durableMonitors) {
-              if (rawMonitor is! Map ||
-                  rawMonitor['sessionId']?.toString() != _activeSessionId) {
-                continue;
-              }
-              final taskId = rawMonitor['taskId']?.toString() ?? '';
-              if (taskId.isEmpty) continue;
-              _backgroundTasks[taskId] = {
-                ...?_backgroundTasks[taskId],
-                'status': 'running',
-                'summary':
-                    rawMonitor['description']?.toString() ??
-                    'Monitored process',
-                'isMonitor': true,
-                'startedAt': rawMonitor['startedAt']?.toString(),
-              };
+          for (final window in _windowStates.values) {
+            if (window.serverId == serverId) {
+              _inState(window, () => _applyStatusSyncToChat(msg));
             }
           }
-          if (!_isProcessing) {
-            _isCompacting = false;
-            _stopPromptRuntime();
-            _closeLiveStreamsForParent(null);
-            settleIdleToolCards(
-              _messages,
-              activeBackgroundTaskIds: serverTaskIds,
-            );
-          } else {
-            _isCompacting = serverSaysCompacting;
-            _startPromptRuntime(
-              startedAt: serverActiveStartedAt,
-              replace: serverActiveStartedAt != null,
-              titleOverride: serverActiveSessionTitle,
-              suppressOngoingNotification: serverSuppressesOngoing,
-            );
-          }
-          // Reconcile background tasks — remove any not reported by server
-          _backgroundTasks.removeWhere((id, _) => !serverTaskIds.contains(id));
-          if (msg['backgroundTaskIds'] is List) {
-            _settleTasksMissingFromServer(serverTaskIds);
-          }
-          // Update session model from heartbeat
-          final sessionModels = msg['sessionModels'] as Map<String, dynamic>?;
-          if (sessionModels != null && _activeSessionId != null) {
-            final model = sessionModels[_activeSessionId] as String?;
-            if (model != null) _sessionModel = model;
-          }
+          // Only process remaining status_sync fields from the active server
+          if (serverId != null && serverId != _activeServerId) break;
+          _applyStatusSyncToChat(msg);
           notifyListeners();
           break;
         case 'error':
@@ -8145,7 +8270,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
           break;
       }
     } catch (error, stackTrace) {
-      final activeServer = serverId ?? _connMgr.activeServerId;
+      final activeServer = serverId ?? _activeServerId;
       final errorText = error.toString();
       debugPrint(
         '[SessionEvent] Failed to apply $type delivery=$deliveryId: '
@@ -8231,7 +8356,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   ) {
     final sessionId = msg['sessionId']?.toString() ?? '';
     final serverId =
-        sourceServerId ?? _activeSessionServerId ?? _connMgr.activeServerId;
+        sourceServerId ?? _activeSessionServerId ?? _activeServerId;
     if (sessionId.isEmpty || serverId == null || serverId.isEmpty) return;
 
     String? userContent;
@@ -8334,7 +8459,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (serverId != null && serverId.isNotEmpty) {
       _connMgr.sendToServer(serverId, ack);
     } else {
-      _connMgr.send(ack);
+      _send(ack);
     }
   }
 
@@ -8370,7 +8495,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (serverId != null && serverId.isNotEmpty) {
       _connMgr.sendToServer(serverId, msg);
     } else {
-      _connMgr.send(msg);
+      _send(msg);
     }
   }
 
@@ -10186,8 +10311,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
-  String? get _memoryServerId =>
-      _activeSessionServerId ?? _connMgr.activeServerId;
+  String? get _memoryServerId => _activeSessionServerId ?? _activeServerId;
 
   Future<Map<String, dynamic>> _sendMemoryRequest(Map<String, dynamic> msg) {
     final requestId = DateTime.now().microsecondsSinceEpoch.toString();
@@ -10336,7 +10460,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// The computer that raised [request]. Current servers name their key on
   /// the card; for older ones this falls back to the computer on screen.
   ServerConfig? _computerAccessSource(ComputerAccessRequest request) {
-    final activeId = _activeSessionServerId ?? _connMgr.activeServerId;
+    final activeId = _activeSessionServerId ?? _activeServerId;
     final active = _serverConfigs.where((c) => c.id == activeId).firstOrNull;
     final key = request.sourcePublicKey;
     if (key.isEmpty || active?.serverPubkey == key) return active;
@@ -12060,7 +12184,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   HarnessRateLimit? _activeRateLimit(HarnessRateLimitWindow window) {
     final sessionId = _activeSessionId;
-    final activeServerId = _activeSessionServerId ?? _connMgr.activeServerId;
+    final activeServerId = _activeSessionServerId ?? _activeServerId;
     final storedSession = sessionId == null
         ? null
         : _sessions
@@ -12112,7 +12236,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
         : session?.serverId.isNotEmpty == true
         ? session!.serverId
         : eventSessionId == _activeSessionId
-        ? _activeSessionServerId ?? _connMgr.activeServerId
+        ? _activeSessionServerId ?? _activeServerId
         : null;
     if (backend == null || serverId == null || serverId.isEmpty) return;
     _rateLimitStore.apply(
@@ -12143,17 +12267,17 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   void _handleResult(Map<String, dynamic> msg) {
     final awaitingAbort = _hasPendingHardStop(
       _activeSessionId,
-      serverId: _connMgr.activeServerId,
+      serverId: _activeServerId,
     );
     final continuationPending = msg['continuationPending'] == true;
-    final runtimeServerId = _activeSessionServerId ?? _connMgr.activeServerId;
+    final runtimeServerId = _activeSessionServerId ?? _activeServerId;
     _sessionLiveState.setRunning(
       runtimeServerId,
       _activeSessionId,
       continuationPending,
     );
     if (!awaitingAbort && !continuationPending) {
-      _markSessionIdle(_activeSessionId, serverId: _connMgr.activeServerId);
+      _markSessionIdle(_activeSessionId, serverId: _activeServerId);
       if (_runFinishedSoundEnabled && _appInForeground && _chatScreenVisible) {
         unawaited(_runFinishedSound.play());
       }
@@ -13624,7 +13748,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   void setModel(String? model) {
     // Naming the session lets the server change it even when this connection
     // is attached elsewhere, and report an error instead of dropping it.
-    _connMgr.send({
+    _send({
       'type': 'set_model',
       'model': ?model,
       'sessionId': ?_activeSessionId,
@@ -13635,7 +13759,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void setPermissionMode(String mode) {
-    _connMgr.send({'type': 'set_permission_mode', 'mode': mode});
+    _send({'type': 'set_permission_mode', 'mode': mode});
     if (_permissionMode != mode) {
       _permissionMode = mode;
       _messages.add(_permissionModeMessage(mode));
@@ -13742,16 +13866,12 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       notifyListeners();
     });
     unawaited(
-      _sendDurableCommand(
-        _activeSessionServerId ?? _connMgr.activeServerId ?? '',
-        {
-          'type': 'rewind_conversation',
-          'sessionId': _activeSessionId,
-          'userMessageUuid': uuid,
-          'rewindFiles': activeSessionBackend == 'codex' ? false : rewindFiles,
-        },
-        'Rewind conversation',
-      ),
+      _sendDurableCommand(_activeSessionServerId ?? _activeServerId ?? '', {
+        'type': 'rewind_conversation',
+        'sessionId': _activeSessionId,
+        'userMessageUuid': uuid,
+        'rewindFiles': activeSessionBackend == 'codex' ? false : rewindFiles,
+      }, 'Rewind conversation'),
     );
     notifyListeners();
   }
@@ -14114,11 +14234,11 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
         notifyListeners();
         return true;
       }
-      _connMgr.send({'type': 'fork_session', 'sessionId': _activeSessionId});
+      _send({'type': 'fork_session', 'sessionId': _activeSessionId});
       return true;
     }
 
-    _connMgr.send({
+    _send({
       'type': 'codex_slash_command',
       'name': name,
       'args': args,
@@ -14136,7 +14256,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (sessionId != null && sessionId.isNotEmpty) {
       final sessionServerId = serverId?.isNotEmpty == true
           ? serverId
-          : _activeSessionServerId ?? _connMgr.activeServerId;
+          : _activeSessionServerId ?? _activeServerId;
       if (replacesSessionId != null && replacesSessionId.isNotEmpty) {
         previousTitle = _sessions
             .where(
@@ -14162,7 +14282,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       if (serverId != null && serverId.isNotEmpty) {
         _activeSessionServerId = serverId;
       } else {
-        _activeSessionServerId ??= _connMgr.activeServerId;
+        _activeSessionServerId ??= _activeServerId;
       }
       if (_chatScreenVisible && _viewingSessionId == null) {
         _viewingSessionId = sessionId;
@@ -15146,8 +15266,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
                 toolInput['_file_size'] = historyFileSize;
               }
               _filePathToId[_filePathKey(filePath)] = historyFileId;
-              final activeServerId =
-                  _activeSessionServerId ?? _connMgr.activeServerId;
+              final activeServerId = _activeSessionServerId ?? _activeServerId;
               if (activeServerId != null && activeServerId.isNotEmpty) {
                 _downloadServerIds[historyFileId] = activeServerId;
               }
@@ -16046,7 +16165,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   /// The session whose transcript [serverId]'s view should follow.
   String? _transcriptViewSessionFor(String serverId) {
-    final owner = _activeSessionServerId ?? _connMgr.activeServerId;
+    final owner = _activeSessionServerId ?? _activeServerId;
     return owner == serverId ? _activeSessionId : null;
   }
 
@@ -16084,7 +16203,75 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
     for (final page in changed.side.values) {
       _sideChats['$serverId:${page.sessionId}']?.applyPage(page);
+      if (_windowStates[_windowKey(serverId, page.sessionId)]
+          case final window?) {
+        _inState(window, () => _queueTranscriptView(page, serverId));
+      }
     }
+  }
+
+  // ── Session windows ──
+  // Chats open beside the open chat, each with a full SessionState of its
+  // own. Their events are routed into that state, and code run through
+  // [inSession] reads and acts on it.
+
+  final Map<String, SessionState> _windowStates = {};
+
+  String _windowKey(String serverId, String sessionId) =>
+      '$serverId\u0001$sessionId';
+
+  SessionState? _windowStateFor(String? serverId, String? sessionId) {
+    if (serverId == null || sessionId == null || sessionId.isEmpty) {
+      return null;
+    }
+    return _windowStates[_windowKey(serverId, sessionId)];
+  }
+
+  /// The session of the outbox request a reply answers, for replies such
+  /// as `injection_ack` that name only the request.
+  String? _outgoingSessionId(Map<String, dynamic> msg) {
+    for (final key in const ['messageId', 'commandId', 'requestId']) {
+      if (msg[key] case final String id) {
+        if (_pendingPromptDispatches[id]?.payload['sessionId']
+            case final String sessionId) {
+          return sessionId;
+        }
+      }
+    }
+    return null;
+  }
+
+  /// Whether [serverId]'s computer can run chats in windows. Older servers
+  /// apply some requests to whichever session the connection opened last.
+  bool sessionWindowsSupported(String serverId) =>
+      (_serverMultiSessionVersions[serverId] ?? 0) >= 1;
+
+  /// The window chat for [sessionId], opened and loaded on first use. Its
+  /// events go to it rather than the open chat. Close it with
+  /// [closeSessionWindow].
+  SessionState openSessionWindow(String serverId, String sessionId) {
+    final key = _windowKey(serverId, sessionId);
+    final existing = _windowStates[key];
+    if (existing != null) return existing;
+    final state = SessionState()
+      ..serverId = serverId
+      ..sessionId = sessionId;
+    _windowStates[key] = state;
+    _resubscribeSideChats(serverId);
+    _inState(state, () => resumeSession(sessionId, serverId: serverId));
+    return state;
+  }
+
+  void closeSessionWindow(SessionState state) {
+    final serverId = state.serverId;
+    final sessionId = state.sessionId;
+    if (serverId == null || sessionId == null) return;
+    final key = _windowKey(serverId, sessionId);
+    if (!identical(_windowStates[key], state)) return;
+    _windowStates.remove(key);
+    state.cancelTimers();
+    _resubscribeSideChats(serverId);
+    notifyListeners();
   }
 
   // ── XR side chats ──
@@ -16099,6 +16286,8 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   Set<String> _sideSessionIds(String serverId) => {
     for (final chat in _sideChats.values)
       if (chat.serverId == serverId) chat.sessionId,
+    for (final window in _windowStates.values)
+      if (window.serverId == serverId) ?window.sessionId,
   };
 
   /// The side chat for [sessionId], created and subscribed on first use.
@@ -16368,8 +16557,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     final fileAttachments = [..._pendingFileAttachments];
     final secretAttachments = [..._pendingSecretAttachments];
     final sendSessionId = _activeSessionId;
-    final promptServerId =
-        _activeSessionServerId ?? _connMgr.activeServerId ?? '';
+    final promptServerId = _activeSessionServerId ?? _activeServerId ?? '';
     if (promptServerId.isEmpty) {
       showError(
         'no_computer',
@@ -16871,10 +17059,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     );
     if (sessionId == null) return;
     final serverId =
-        _viewingServerId ??
-        _activeSessionServerId ??
-        _connMgr.activeServerId ??
-        '';
+        _viewingServerId ?? _activeSessionServerId ?? _activeServerId ?? '';
     final sendKey = '$serverId:$sessionId';
     _outgoingCancelEpochs[sendKey] = (_outgoingCancelEpochs[sendKey] ?? 0) + 1;
     await _outgoingReady;
@@ -17002,7 +17187,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     };
     final sent = pending.serverId.isNotEmpty
         ? _connMgr.sendToServer(pending.serverId, message)
-        : _connMgr.send(message);
+        : _send(message);
     pending.attempts++;
     if (!sent && pending.serverId.isNotEmpty) {
       _connMgr.connectServer(pending.serverId);
@@ -17095,7 +17280,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (serverId != null && serverId.isNotEmpty) {
       _connMgr.sendToServer(serverId, msg);
     } else {
-      _connMgr.send(msg);
+      _send(msg);
     }
     // The sign-in dialog marks its state as sent before calling this.
     notifyListeners();
@@ -17123,7 +17308,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     );
     final message = idx >= 0 ? _messages[idx] : null;
     final queued = await _sendDurableCommand(
-      _activeSessionServerId ?? _connMgr.activeServerId ?? '',
+      _activeSessionServerId ?? _activeServerId ?? '',
       {
         'type': 'answer',
         'sessionId': _activeSessionId,
@@ -17249,7 +17434,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (!sent) {
       _secretWriteCompleters.remove(requestId);
       final serverId =
-          targetServerId ?? _activeSessionServerId ?? _connMgr.activeServerId;
+          targetServerId ?? _activeSessionServerId ?? _activeServerId;
       throw SecretOperationError(
         '${_computerName(serverId)} is offline',
         retryable: true,
@@ -17278,7 +17463,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       'The selected computer';
 
   void refreshSecretInventory() {
-    final serverId = _activeSessionServerId ?? _connMgr.activeServerId;
+    final serverId = _activeSessionServerId ?? _activeServerId;
     _secretInventoryRequestTracker.cancel();
     if (serverId == null || serverId.isEmpty) {
       _secretInventoryLoading = false;
@@ -17381,7 +17566,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void refreshHtmlPlans() {
-    final serverId = _activeSessionServerId ?? _connMgr.activeServerId;
+    final serverId = _activeSessionServerId ?? _activeServerId;
     final sessionId = _activeSessionId;
     _htmlPlanListTimeout?.cancel();
     if (serverId == null ||
@@ -17633,10 +17818,10 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     // Set active server to the target server
     if (serverId != null) {
       _connMgr.activeServerId = serverId;
-    } else if (_connMgr.activeServerId == null && _serverConfigs.isNotEmpty) {
+    } else if (_activeServerId == null && _serverConfigs.isNotEmpty) {
       _connMgr.activeServerId = _serverConfigs.first.id;
     }
-    _activeSessionServerId = serverId ?? _connMgr.activeServerId;
+    _activeSessionServerId = serverId ?? _activeServerId;
     // Use per-server defaultCwd, falling back to global _defaultCwd for primary server.
     // If no default is configured, don't send cwd — server uses its own DEFAULT_CWD from .env.
     String? effectiveCwd = cwd;
@@ -17669,7 +17854,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (serverId != null) {
       _connMgr.sendToServer(serverId, msg);
     } else {
-      _connMgr.send(msg);
+      _send(msg);
     }
     notifyListeners();
   }
@@ -17679,7 +17864,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// all, so legacy claude-only behavior is the safe default).
   List<String> backendsForServer(String? serverId) {
     final effectiveServerId =
-        serverId ?? _connMgr.activeServerId ?? _serverConfigs.firstOrNull?.id;
+        serverId ?? _activeServerId ?? _serverConfigs.firstOrNull?.id;
     if (effectiveServerId == null) return const ['claude'];
     final raw = _serverBackends[effectiveServerId] ?? const ['claude'];
     if (!raw.contains('codex')) return raw;
@@ -18102,7 +18287,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   String preferredBackendForServer(String? serverId) {
     final backends = backendsForServer(serverId);
     final effectiveServerId =
-        serverId ?? _connMgr.activeServerId ?? _serverConfigs.firstOrNull?.id;
+        serverId ?? _activeServerId ?? _serverConfigs.firstOrNull?.id;
     if (effectiveServerId == null) return backends.firstOrNull ?? 'claude';
 
     final health = _serverBackendHealth[effectiveServerId];
@@ -18232,7 +18417,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void requestActiveSkills() {
-    final serverId = _connMgr.activeServerId;
+    final serverId = _activeServerId;
     if (serverId == null) return;
     if (_connMgr.statusOf(serverId) != ConnectionStatus.connected) return;
     _connMgr.sendToServer(serverId, {'type': 'skills_list'});
@@ -18272,12 +18457,12 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void requestCodexCollaborationModes({String? serverId}) {
-    final targetServerId = serverId ?? _connMgr.activeServerId;
+    final targetServerId = serverId ?? _activeServerId;
     final msg = {'type': 'codex_collaboration_modes'};
     if (targetServerId != null) {
       _connMgr.sendToServer(targetServerId, msg);
     } else {
-      _connMgr.send(msg);
+      _send(msg);
     }
   }
 
@@ -18421,7 +18606,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (sessionId == null ||
         serverId == null ||
         _activeSessionId != sessionId ||
-        _connMgr.activeServerId != serverId ||
+        _activeServerId != serverId ||
         _activeSessionBackend != 'codex') {
       throw StateError(
         'The selected account/session changed. Reopen account usage.',
@@ -18443,7 +18628,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     required String sessionId,
     required String serverId,
   }) async {
-    if (_activeSessionId != sessionId || _connMgr.activeServerId != serverId) {
+    if (_activeSessionId != sessionId || _activeServerId != serverId) {
       throw StateError(
         'The selected account/session changed. Reopen account usage.',
       );
@@ -18473,7 +18658,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       );
       if (result['error'] != null) throw StateError(result['error'].toString());
       if (_activeSessionId == sessionId &&
-          _connMgr.activeServerId == serverId &&
+          _activeServerId == serverId &&
           result['payload'] is Map) {
         _codexStatus = Map<String, dynamic>.from(result['payload']);
         notifyListeners();
@@ -18493,7 +18678,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     _pendingClaudeUsage?.complete(null);
     final completer = Completer<Map<String, dynamic>?>();
     _pendingClaudeUsage = completer;
-    _connMgr.send({'type': 'get_claude_usage'});
+    _send({'type': 'get_claude_usage'});
     return completer.future.timeout(
       const Duration(seconds: 6),
       onTimeout: () {
@@ -18508,7 +18693,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     _pendingGeminiUsage?.complete(null);
     final completer = Completer<Map<String, dynamic>?>();
     _pendingGeminiUsage = completer;
-    _connMgr.send({'type': 'get_gemini_usage'});
+    _send({'type': 'get_gemini_usage'});
     return completer.future.timeout(
       const Duration(seconds: 6),
       onTimeout: () {
@@ -18522,7 +18707,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     _pendingCodexStatus?.complete(null);
     final completer = Completer<Map<String, dynamic>?>();
     _pendingCodexStatus = completer;
-    _connMgr.send({'type': 'get_codex_status'});
+    _send({'type': 'get_codex_status'});
     return completer.future.timeout(
       const Duration(seconds: 6),
       onTimeout: () {
@@ -18536,14 +18721,14 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   void setCodexCollaborationMode(String mode) {
     _codexCollaborationMode = mode;
-    final serverId = _connMgr.activeServerId;
+    final serverId = _activeServerId;
     if (serverId != null) {
       _connMgr.sendToServer(serverId, {
         'type': 'set_codex_collaboration_mode',
         'mode': mode,
       });
     } else {
-      _connMgr.send({'type': 'set_codex_collaboration_mode', 'mode': mode});
+      _send({'type': 'set_codex_collaboration_mode', 'mode': mode});
     }
     notifyListeners();
   }
@@ -18867,17 +19052,17 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       _activeSessionBackend = session.backend;
       _activeSessionServerId = session.serverId.isNotEmpty
           ? session.serverId
-          : serverId ?? _connMgr.activeServerId;
+          : serverId ?? _activeServerId;
     } else {
       _activeSessionTitle = null;
       _activeSessionCwd = null;
       _activeSessionBackend = null; // legacy session without backend tag
-      _activeSessionServerId = serverId ?? _connMgr.activeServerId;
+      _activeSessionServerId = serverId ?? _activeServerId;
     }
     final targetServerId = session?.serverId.isNotEmpty == true
         ? session!.serverId
         : serverId;
-    final resolvedServerId = targetServerId ?? _connMgr.activeServerId ?? '';
+    final resolvedServerId = targetServerId ?? _activeServerId ?? '';
     _loadDismissedTasks();
     final cachedSettings =
         _cachedSessionSettings['$resolvedServerId\u0001$sessionId'];
@@ -18905,7 +19090,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     };
     if (targetServerId != null && targetServerId.isNotEmpty) {
       _activeSessionServerId = targetServerId;
-      _connMgr.activeServerId = targetServerId;
+      if (_windowState == null) _connMgr.activeServerId = targetServerId;
     }
     if (resolvedServerId.isNotEmpty) {
       unawaited(
@@ -18918,10 +19103,10 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       );
       _connMgr.sendToServer(resolvedServerId, {'type': 'get_status_sync'});
     } else {
-      if (_connMgr.send(resumeMessage)) {
+      if (_send(resumeMessage)) {
         _markInitialHistoryRequestDispatched(historyRequestId, sessionId);
       }
-      _connMgr.send({'type': 'get_status_sync'});
+      _send({'type': 'get_status_sync'});
     }
 
     notifyListeners();
@@ -18930,7 +19115,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// Ledger key for the open chat, matching the transcript cache's key.
   String? _activeTranscriptKey([String? serverId]) {
     final sessionId = _activeSessionId;
-    final owner = serverId ?? _activeSessionServerId ?? _connMgr.activeServerId;
+    final owner = serverId ?? _activeSessionServerId ?? _activeServerId;
     if (sessionId == null || owner == null || owner.isEmpty) return null;
     return '$owner\u0001$sessionId';
   }
@@ -18942,7 +19127,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// idle so it never replaces a streaming turn.
   void _verifyVisibleTranscript() {
     final sessionId = _activeSessionId;
-    final serverId = _activeSessionServerId ?? _connMgr.activeServerId;
+    final serverId = _activeSessionServerId ?? _activeServerId;
     final key = _activeTranscriptKey();
     if (sessionId == null || serverId == null || key == null) return;
     if (_sessionLiveState.isRunning(serverId, sessionId) == true) return;
@@ -18966,7 +19151,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     String? targetEntryId,
     int? targetSessionSeq,
   }) {
-    final previousServerId = _activeSessionServerId ?? _connMgr.activeServerId;
+    final previousServerId = _activeSessionServerId ?? _activeServerId;
     if (serverId != null && serverId.isNotEmpty) {
       _connMgr.activeServerId = serverId;
     }
@@ -19017,11 +19202,11 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       'limit': _historyOffset - newOffset,
       'requestId': requestId,
     };
-    final serverId = _activeSessionServerId ?? _connMgr.activeServerId;
+    final serverId = _activeSessionServerId ?? _activeServerId;
     if (serverId != null && serverId.isNotEmpty) {
       _connMgr.sendToServer(serverId, message);
     } else {
-      _connMgr.send(message);
+      _send(message);
     }
     notifyListeners();
   }
@@ -19080,7 +19265,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _requestHistoryRefresh(String requestId, String sessionId) {
-    final serverId = _activeSessionServerId ?? _connMgr.activeServerId;
+    final serverId = _activeSessionServerId ?? _activeServerId;
     final snapshot = serverId == null
         ? null
         : _transcriptCache.peek(serverId, sessionId);
@@ -19096,7 +19281,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (serverId != null) {
       _connMgr.sendToServer(serverId, message);
     } else {
-      _connMgr.send(message);
+      _send(message);
     }
     _markInitialHistoryRequestDispatched(requestId, sessionId);
   }
@@ -19315,7 +19500,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     String? serverId,
     bool showInChat = false,
   }) async {
-    final owner = resolveDownloadServerId(serverId, _connMgr.activeServerId);
+    final owner = resolveDownloadServerId(serverId, _activeServerId);
     final fileId = _stableFileTransferId('$owner:$path');
     _serverFiles[fileId] = path;
     _serverFileNames[fileId] = fileName;
@@ -19352,7 +19537,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     String? serverId,
     Duration timeout = const Duration(minutes: 3),
   }) async {
-    final owner = resolveDownloadServerId(serverId, _connMgr.activeServerId);
+    final owner = resolveDownloadServerId(serverId, _activeServerId);
     final id =
         '$_previewDownloadPrefix${_stableFileTransferId('$owner:$path')}';
     final existing = _fileBytesCompleters[id];
@@ -19928,7 +20113,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     _taskListDismissed = false;
     _lastUsage = null;
     _activeSessionId = sessionId;
-    _activeSessionServerId = serverId ?? _connMgr.activeServerId;
+    _activeSessionServerId = serverId ?? _activeServerId;
     _effort = 'high';
     _thinking = {'type': 'adaptive'};
     _codexFastMode = false;
@@ -19961,7 +20146,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       _activeSessionServerId = serverId;
       _connMgr.sendToServer(serverId, msg);
     } else {
-      _connMgr.send(msg);
+      _send(msg);
     }
     notifyListeners();
   }
@@ -20006,11 +20191,9 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// computer drops the message, so callers must not report success on
   /// false. Remembers the time so a following `error` can be attributed.
   bool _sendScheduledTaskMessage(String? serverId, Map<String, dynamic> msg) {
-    final target = serverId ?? _connMgr.activeServerId;
+    final target = serverId ?? _activeServerId;
     if (target != null) _lastScheduledTaskWriteAt[target] = DateTime.now();
-    return serverId != null
-        ? _connMgr.sendToServer(serverId, msg)
-        : _connMgr.send(msg);
+    return serverId != null ? _connMgr.sendToServer(serverId, msg) : _send(msg);
   }
 
   static const _scheduledTaskErrorWindow = Duration(seconds: 10);
@@ -20452,10 +20635,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     final session = _sessions.where((s) => s.id == sessionId).firstOrNull;
     unawaited(
       _sendDurableCommand(
-        session?.serverId ??
-            _activeSessionServerId ??
-            _connMgr.activeServerId ??
-            '',
+        session?.serverId ?? _activeSessionServerId ?? _activeServerId ?? '',
         {'type': 'compact_context', 'sessionId': sessionId},
         'Compact conversation',
       ),
@@ -20565,7 +20745,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   void setEffort(String effort) {
     _effort = effort;
-    _connMgr.send({'type': 'set_effort', 'effort': effort});
+    _send({'type': 'set_effort', 'effort': effort});
     notifyListeners();
   }
 
@@ -20574,7 +20754,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (_activeSessionId != null) {
       _sessionCodexFastModes[_activeSessionId!] = enabled;
     }
-    _connMgr.send({'type': 'set_codex_fast_mode', 'enabled': enabled});
+    _send({'type': 'set_codex_fast_mode', 'enabled': enabled});
     notifyListeners();
   }
 
@@ -20584,7 +20764,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (sessionId != null) {
       _sessionClaudeAutoCompact[sessionId] = enabled;
     }
-    _connMgr.send({'type': 'set_claude_auto_compact', 'enabled': enabled});
+    _send({'type': 'set_claude_auto_compact', 'enabled': enabled});
     notifyListeners();
   }
 
@@ -20603,7 +20783,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
         _sessionClaudeAutoCompactWindows[sessionId] = window;
       }
     }
-    _connMgr.send({
+    _send({
       'type': 'set_claude_auto_compact_window',
       if (window == null) 'clearOverride': true else 'window': window,
     });
@@ -20637,7 +20817,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   void setThinking(Map<String, dynamic> thinking) {
     _thinking = thinking;
-    _connMgr.send({'type': 'set_thinking', 'thinking': thinking});
+    _send({'type': 'set_thinking', 'thinking': thinking});
     notifyListeners();
   }
 
@@ -20711,7 +20891,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     final session = _sessions.where((item) => item.id == sessionId).firstOrNull;
     final serverId = session?.serverId.isNotEmpty == true
         ? session!.serverId
-        : _activeSessionServerId ?? _connMgr.activeServerId;
+        : _activeSessionServerId ?? _activeServerId;
     return _serverConfigs
             .where((config) => config.id == serverId)
             .firstOrNull
@@ -20741,7 +20921,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (serverId != null && serverId.isNotEmpty) {
       _connMgr.sendToServer(serverId, message);
     } else {
-      _connMgr.send(message);
+      _send(message);
     }
   }
 
@@ -21025,9 +21205,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// Asks [serverId] to fork [sessionId]. Its `session_forked` reply opens
   /// the new session. Throws when that computer isn't connected.
   void forkSession(String sessionId, {required String serverId}) {
-    final target = serverId.isNotEmpty
-        ? serverId
-        : _connMgr.activeServerId ?? '';
+    final target = serverId.isNotEmpty ? serverId : _activeServerId ?? '';
     final sent = _connMgr.sendToServer(target, {
       'type': 'fork_session',
       'sessionId': sessionId,
@@ -21262,7 +21440,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       return null;
     }
 
-    final activeServerId = _connMgr.activeServerId;
+    final activeServerId = _activeServerId;
     if (activeServerId != null && activeServerId.isNotEmpty) {
       final config = _serverConfigs
           .where((c) => c.id == activeServerId)
@@ -21296,7 +21474,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
           config.serverPubkey.isNotEmpty;
     }
 
-    final activeServerId = _connMgr.activeServerId;
+    final activeServerId = _activeServerId;
     if (activeServerId != null && activeServerId.isNotEmpty) {
       final config = _serverConfigs
           .where((c) => c.id == activeServerId)
@@ -21422,7 +21600,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// Get local path for a downloaded file, or null if not yet downloaded
   /// Get fileId for a server file path (latest)
   String _filePathKey(String path, [String? serverId]) => jsonEncode([
-    serverId ?? _activeSessionServerId ?? _connMgr.activeServerId ?? '',
+    serverId ?? _activeSessionServerId ?? _activeServerId ?? '',
     path,
   ]);
 
@@ -21471,7 +21649,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       if (fileVersion != null && fileVersion.isNotEmpty) {
         _serverFileVersions[fileId] = fileVersion;
       }
-      final currentServerId = serverId ?? _connMgr.activeServerId;
+      final currentServerId = serverId ?? _activeServerId;
       if (currentServerId != null && currentServerId.isNotEmpty) {
         _downloadServerIds[fileId] = currentServerId;
       }
@@ -21495,7 +21673,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
         messageSessionId: messageSessionId,
         activeSessionId: _activeSessionId,
         messageServerId: currentServerId,
-        activeServerId: _activeSessionServerId ?? _connMgr.activeServerId,
+        activeServerId: _activeSessionServerId ?? _activeServerId,
       );
       if (!belongsToActiveSession) {
         notifyListeners();
@@ -22019,7 +22197,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
     final generation = (_downloadGenerations[fileId] ?? 0) + 1;
     _downloadGenerations[fileId] = generation;
-    _downloadServerIds[fileId] ??= _connMgr.activeServerId ?? '';
+    _downloadServerIds[fileId] ??= _activeServerId ?? '';
     _cancelledDownloads.remove(fileId);
     _resumeDownloadIds.remove(fileId);
     _downloadErrors.remove(fileId);
@@ -22516,6 +22694,9 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     _outgoingDisposed = true;
     _outgoingTimer?.cancel();
     _transcriptViewTimer?.cancel();
+    for (final window in _windowStates.values) {
+      window.cancelTimers();
+    }
     for (final upload in _outgoingUploadCompleters.values) {
       if (!upload.isCompleted) upload.completeError(StateError('App closed'));
     }
