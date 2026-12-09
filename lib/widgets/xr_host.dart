@@ -9,6 +9,7 @@ import '../screens/home_screen.dart';
 import '../screens/sessions_screen.dart';
 import '../services/chat_provider.dart';
 import '../services/xr_workspace.dart';
+import 'session_window.dart';
 import 'xr_side_chat.dart';
 
 /// The app's root navigator, so XR windows outside it can open a chat in
@@ -114,6 +115,13 @@ class _XrWindowFrame extends StatelessWidget {
         chatId: context.read<ChatProvider>().activeSessionId,
       ),
       XrWindowKind.board => const Center(child: Text('No board for this chat')),
+      // The full chat screen when the computer can run chats side by side;
+      // older servers get the reduced side chat.
+      XrWindowKind.chat
+          when context.read<ChatProvider>().sessionWindowsSupported(
+            window.serverId!,
+          ) =>
+        SessionWindow(serverId: window.serverId!, sessionId: window.sessionId!),
       XrWindowKind.chat => XrSideChat(
         serverId: window.serverId!,
         sessionId: window.sessionId!,

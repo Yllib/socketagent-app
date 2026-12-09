@@ -1,0 +1,7 @@
+name: session_view_gen
+description: Generates lib/services/session_view.g.dart from ChatProvider.
+publish_to: none
+environment:
+  sdk: ^3.5.0
+dependencies:
+  analyzer: ">=7.0.0 <15.0.0"

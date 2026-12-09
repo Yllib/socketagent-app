@@ -117,6 +117,8 @@ import 'package:app/platform/browser_label.dart';
 import 'package:pinenacl/api.dart' show PineNaClUtils;
 import '../models/agent_backend.dart' as agent_backend;
 
+part 'session_view.g.dart';
+
 const _codexAgentControlTypes = {
   'wait',
   'sendInput',
