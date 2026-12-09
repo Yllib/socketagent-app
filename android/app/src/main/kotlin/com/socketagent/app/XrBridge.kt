@@ -23,11 +23,13 @@ import androidx.xr.scenecore.scene
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.android.FlutterImageView
 import io.flutter.embedding.android.FlutterView
+import io.flutter.embedding.android.KeyboardManager
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.renderer.FlutterRenderer
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.editing.TextInputPlugin
 
 /**
  * Android XR support on channel `com.socketagent.app/xr`. On any other
@@ -270,7 +272,12 @@ private class CanvasWindowView(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) requestFocus()
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            requestFocus()
+            // Before Flutter sees the tap, so a text field it focuses
+            // brings the keyboard up in this window.
+            mode.input.target(this)
+        }
         return shifted(event, mode.view::onTouchEvent)
     }
 
@@ -286,7 +293,59 @@ private class CanvasWindowView(
     override fun onCheckIsTextEditor(): Boolean = true
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? =
-        mode.view.onCreateInputConnection(outAttrs)
+        mode.input.connection(this, outAttrs) ?: mode.view.onCreateInputConnection(outAttrs)
+}
+
+/**
+ * Points the engine's text input at the window the user last touched.
+ *
+ * Flutter's TextInputPlugin shows the keyboard for, and restarts input on,
+ * the one view it was built with: the app window's FlutterView. The system
+ * keyboard only serves the focused window, so in another window it never
+ * appears. Swapping the plugin's view fixes that. The fields are private,
+ * so this uses reflection (kept from R8 in proguard-rules.pro); if a Flutter
+ * upgrade renames them, side windows lose the keyboard and nothing else.
+ */
+private class TextInputTarget(private val flutterView: FlutterView) {
+    private val plugin: TextInputPlugin? = field(FlutterView::class.java, "textInputPlugin", flutterView)
+    private val keyboard: KeyboardManager? = field(FlutterView::class.java, "keyboardManager", flutterView)
+    private val pluginView = try {
+        TextInputPlugin::class.java.getDeclaredField("mView").apply { isAccessible = true }
+    } catch (error: ReflectiveOperationException) {
+        Log.w(TAG, "No TextInputPlugin.mView; side windows get no keyboard", error)
+        null
+    }
+    private var current: View = flutterView
+
+    fun target(view: View) {
+        val plugin = plugin ?: return
+        val field = pluginView ?: return
+        if (current === view) return
+        try {
+            field.set(plugin, view)
+            current = view
+        } catch (error: ReflectiveOperationException) {
+            Log.w(TAG, "Could not move text input", error)
+        }
+    }
+
+    /** An input connection that reports to [view]'s window, or null. */
+    fun connection(view: View, outAttrs: EditorInfo): InputConnection? {
+        val plugin = plugin ?: return null
+        val keyboard = keyboard ?: return null
+        return plugin.createInputConnection(view, keyboard, outAttrs)
+    }
+
+    companion object {
+        private const val TAG = "XrBridge"
+
+        private inline fun <reified T> field(owner: Class<*>, name: String, target: Any): T? = try {
+            owner.getDeclaredField(name).apply { isAccessible = true }.get(target) as? T
+        } catch (error: ReflectiveOperationException) {
+            Log.w(TAG, "No FlutterView.$name; side windows get no keyboard", error)
+            null
+        }
+    }
 }
 
 /**
@@ -306,6 +365,7 @@ private class CanvasMode private constructor(
     private val onMainResized: (Int, Int) -> Unit,
 ) {
     val mirrors: MutableSet<View> get() = image.mirrors
+    val input = TextInputTarget(view)
 
     private val layoutListener = View.OnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
         val width = right - left
@@ -319,6 +379,11 @@ private class CanvasMode private constructor(
 
     init {
         content.addOnLayoutChangeListener(layoutListener)
+        // A tap in the app window takes the keyboard back from a side window.
+        view.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) input.target(view)
+            false
+        }
     }
 
     fun resize(width: Int, height: Int) {
@@ -333,6 +398,8 @@ private class CanvasMode private constructor(
 
     fun exit() {
         content.removeOnLayoutChangeListener(layoutListener)
+        view.setOnTouchListener(null)
+        input.target(view)
         view.detachFromFlutterEngine()
         content.removeView(view)
         original.visibility = View.VISIBLE

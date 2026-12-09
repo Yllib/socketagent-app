@@ -55,15 +55,6 @@ class _XrSideChatState extends State<XrSideChat> {
     _input.clear();
   }
 
-  void _openInAppWindow() {
-    final provider = _provider;
-    if (provider.activeSessionId != widget.sessionId ||
-        provider.activeSessionServerId != widget.serverId) {
-      provider.resumeSession(widget.sessionId, serverId: widget.serverId);
-    }
-    unawaited(openChatInAppWindow());
-  }
-
   @override
   Widget build(BuildContext context) {
     final running = context.select<ChatProvider, bool>(
@@ -137,15 +128,6 @@ class _XrSideChatState extends State<XrSideChat> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          IconButton(
-            tooltip: 'Open in the app window',
-            constraints: BoxConstraints.tight(Size.square(button)),
-            padding: EdgeInsets.zero,
-            iconSize: icon,
-            color: Colors.white70,
-            icon: const Icon(Icons.open_in_new),
-            onPressed: _openInAppWindow,
-          ),
           Expanded(
             child: TextField(
               controller: _input,
@@ -192,6 +174,20 @@ class _XrSideChatState extends State<XrSideChat> {
       ),
     );
   }
+}
+
+/// Shows [sessionId] in the app window, opening it there first when the
+/// app window has another chat open.
+void openSessionInAppWindow(
+  ChatProvider provider,
+  String serverId,
+  String sessionId,
+) {
+  if (provider.activeSessionId != sessionId ||
+      provider.activeSessionServerId != serverId) {
+    provider.resumeSession(sessionId, serverId: serverId);
+  }
+  unawaited(openChatInAppWindow());
 }
 
 /// Opens [session] in its own XR chat window. Tells the user when the

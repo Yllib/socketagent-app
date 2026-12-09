@@ -122,10 +122,93 @@ class _XrWindowFrame extends StatelessWidget {
     return XrWindowScope(
       child: Material(
         color: Colors.black,
-        child: Navigator(
-          key: ValueKey('${window.id}:$projectId'),
-          onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => page),
+        child: Column(
+          children: [
+            _XrWindowHeader(window: window),
+            Expanded(
+              child: Navigator(
+                key: ValueKey('${window.id}:$projectId'),
+                onGenerateRoute: (_) =>
+                    MaterialPageRoute<void>(builder: (_) => page),
+              ),
+            ),
+          ],
         ),
+      ),
+    );
+  }
+}
+
+/// An extra window's title bar. A chat's shows its session's current title
+/// and whether it is working, and opens the chat in the app window.
+class _XrWindowHeader extends StatelessWidget {
+  const _XrWindowHeader({required this.window});
+
+  final XrWindow window;
+
+  @override
+  Widget build(BuildContext context) {
+    final serverId = window.serverId;
+    final sessionId = window.sessionId;
+    final session = sessionId == null
+        ? null
+        : context.select<ChatProvider, Session?>(
+            (p) => p.sessions
+                .where((s) => s.id == sessionId && s.serverId == serverId)
+                .firstOrNull,
+          );
+    final title = session != null && session.title.isNotEmpty
+        ? session.title
+        : window.windowTitle;
+    final scale = XrController.shared.available ? 1.4 : 1.0;
+    return Container(
+      height: 44,
+      padding: const EdgeInsets.only(left: 14, right: 4),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: Colors.white12)),
+      ),
+      child: Row(
+        children: [
+          if (session != null) ...[
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: session.running
+                    ? Theme.of(context).colorScheme.primary
+                    : Colors.white24,
+              ),
+            ),
+            const SizedBox(width: 10),
+          ],
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if (serverId != null && sessionId != null)
+            IconButton(
+              tooltip: 'Open in the app window',
+              constraints: BoxConstraints.tight(Size.square(40 * scale)),
+              padding: EdgeInsets.zero,
+              iconSize: 20 * scale,
+              color: Colors.white70,
+              icon: const Icon(Icons.open_in_new),
+              onPressed: () => openSessionInAppWindow(
+                context.read<ChatProvider>(),
+                serverId,
+                sessionId,
+              ),
+            ),
+        ],
       ),
     );
   }

@@ -27,3 +27,13 @@
 # Android XR: the system provides these on XR devices (XrBridge.kt).
 -dontwarn com.android.extensions.xr.**
 # The interfaces Jetpack XR implements come from libs/xr-extensions-stubs.jar.
+
+# XrBridge's TextInputTarget moves Flutter's text input between XR windows
+# by these private fields.
+-keepclassmembers class io.flutter.embedding.android.FlutterView {
+    private io.flutter.plugin.editing.TextInputPlugin textInputPlugin;
+    private io.flutter.embedding.android.KeyboardManager keyboardManager;
+}
+-keepclassmembers class io.flutter.plugin.editing.TextInputPlugin {
+    private final android.view.View mView;
+}
