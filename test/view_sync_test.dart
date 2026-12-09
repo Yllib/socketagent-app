@@ -302,4 +302,44 @@ void main() {
     expect(sync.apply(transition(3, const [])), isNull);
     expect(sync.breakReason, 'gap: at 1, got 3-4 set 1 (reset 1)');
   });
+
+  // Extra XR chat windows follow more sessions on the same connection.
+  test('side transcripts subscribe, fold patches and resume on reset', () {
+    final sync = ViewSync(const ['status'], transcripts: true);
+    sync.watchTranscript('open');
+    expect(sync.watchSideTranscripts({'a'}), isNull);
+    final reset = sync.resetMessage();
+    final queries = reset['add'] as List;
+    final side = queries.last as Map;
+    expect(side['args'], {'sessionId': 'a'});
+    final queryId = side['queryId'] as int;
+
+    final result = sync.apply(
+      transition(0, [
+        {
+          'queryId': queryId,
+          'hash': 'h1',
+          'meta': {'fromSeq': 3},
+          'upsert': [row('e2', 4, 1), row('e1', 3, 1)],
+        },
+      ]),
+    )!;
+    expect(result.transcript, isNull);
+    expect(result.side['a']!.rows.map((r) => r['entryId']), ['e1', 'e2']);
+
+    // Adding a second session sends only its query; dropping one removes it.
+    final added = sync.watchSideTranscripts({'a', 'b'})!;
+    expect((added['add'] as List).single['args'], {'sessionId': 'b'});
+    expect(added['remove'], isEmpty);
+    final removed = sync.watchSideTranscripts({'b'})!;
+    expect(removed['remove'], [queryId]);
+    expect(sync.watchSideTranscripts({'b'}), isNull);
+
+    // A reset names the rows it holds for each side session.
+    final again = sync.watchSideTranscripts({'b', 'a'})!;
+    final aQuery = (again['add'] as List).single as Map;
+    expect(aQuery['knownHash'], isNull);
+    final next = sync.resetMessage()['add'] as List;
+    expect(next.where((q) => (q as Map)['view'] == 'transcript').length, 3);
+  });
 }

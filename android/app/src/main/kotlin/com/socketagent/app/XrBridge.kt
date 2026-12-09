@@ -75,6 +75,7 @@ class XrBridge(
                 "enterWorkspace" -> result.success(enterWorkspace())
                 "layout" -> result.success(layout(call))
                 "exitWorkspace" -> result.success(exitWorkspace())
+                "focus" -> result.success(focus(call.argument<String>("id") ?: "", call.argument<String>("title") ?: ""))
                 else -> result.notImplemented()
             }
         } catch (error: Exception) {
@@ -163,6 +164,14 @@ class XrBridge(
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
         val options = ActivityOptions.makeBasic().setLaunchBounds(Rect(0, 0, rect.width(), rect.height()))
         activity.startActivity(intent, options.toBundle())
+    }
+
+    /** Brings an open window to the front by launching its document again. */
+    private fun focus(id: String, title: String): Boolean {
+        val rect = rects[id] ?: return false
+        if (id !in windows) return false
+        launch(id, title, rect)
+        return true
     }
 
     private fun close(id: String) {

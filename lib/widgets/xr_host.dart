@@ -9,6 +9,7 @@ import '../screens/home_screen.dart';
 import '../screens/sessions_screen.dart';
 import '../services/chat_provider.dart';
 import '../services/xr_workspace.dart';
+import 'xr_side_chat.dart';
 
 /// The app's root navigator, so XR windows outside it can open a chat in
 /// the app window.
@@ -46,7 +47,7 @@ class XrHost extends StatelessWidget {
         if (main == null) {
           return Stack(children: [Positioned.fill(child: app)]);
         }
-        final layout = xrCanvasLayout(main, xr.windows);
+        final layout = xr.canvasLayout();
         return Stack(
           children: [
             Positioned(
@@ -70,7 +71,8 @@ class XrHost extends StatelessWidget {
                     viewPadding: EdgeInsets.zero,
                     viewInsets: EdgeInsets.zero,
                   ),
-                  child: _XrWindowFrame(window: window),
+                  // Its own layer, so a busy window does not repaint the rest.
+                  child: RepaintBoundary(child: _XrWindowFrame(window: window)),
                 ),
               ),
           ],
@@ -80,7 +82,8 @@ class XrHost extends StatelessWidget {
   }
 }
 
-/// Marks a subtree as inside an extra XR window, so opening a chat from it
+/// Marks a subtree as inside an extra XR window. Opening a session from
+/// it opens a chat window of its own, and anything else that opens a chat
 /// goes to the app window ([openConversation] checks it).
 class XrWindowScope extends InheritedWidget {
   const XrWindowScope({super.key, required super.child});
@@ -111,6 +114,10 @@ class _XrWindowFrame extends StatelessWidget {
         chatId: context.read<ChatProvider>().activeSessionId,
       ),
       XrWindowKind.board => const Center(child: Text('No board for this chat')),
+      XrWindowKind.chat => XrSideChat(
+        serverId: window.serverId!,
+        sessionId: window.sessionId!,
+      ),
     };
     return XrWindowScope(
       child: Material(

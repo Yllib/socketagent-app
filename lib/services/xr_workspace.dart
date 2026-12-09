@@ -14,7 +14,10 @@ enum XrWindowKind {
   status('Sessions', Size(380, 640)),
 
   /// The active chat's project board.
-  board('Board', Size(720, 640));
+  board('Board', Size(720, 640)),
+
+  /// One session's conversation, beside the app window's own chat.
+  chat('Chat', Size(560, 720));
 
   const XrWindowKind(this.title, this.defaultSize);
 
@@ -27,7 +30,14 @@ enum XrWindowKind {
 /// An open extra window. [size] is in logical pixels: the size its
 /// Android window had when the user last resized it.
 class XrWindow {
-  XrWindow({required this.kind, required this.size, this.projectId});
+  XrWindow({
+    required this.kind,
+    required this.size,
+    this.projectId,
+    this.serverId,
+    this.sessionId,
+    this.title,
+  });
 
   final XrWindowKind kind;
   Size size;
@@ -35,13 +45,24 @@ class XrWindow {
   /// The board a [XrWindowKind.board] window shows.
   String? projectId;
 
-  String get id => kind.name;
+  /// The session a [XrWindowKind.chat] window shows, and its title.
+  final String? serverId;
+  final String? sessionId;
+  final String? title;
+
+  /// One window per kind, except chats: one per session.
+  String get id => kind == XrWindowKind.chat ? 'chat-$sessionId' : kind.name;
+
+  String get windowTitle => title ?? kind.title;
 
   Map<String, Object?> toJson() => {
     'kind': kind.name,
     'width': size.width,
     'height': size.height,
-    if (projectId != null) 'projectId': projectId,
+    'projectId': ?projectId,
+    'serverId': ?serverId,
+    'sessionId': ?sessionId,
+    'title': ?title,
   };
 
   static XrWindow? fromJson(Object? json) {
@@ -50,30 +71,51 @@ class XrWindow {
     final width = json['width'];
     final height = json['height'];
     if (kind == null || width is! num || height is! num) return null;
-    final projectId = json['projectId'];
-    return XrWindow(
+    String? text(String key) =>
+        json[key] is String ? json[key] as String : null;
+    final window = XrWindow(
       kind: kind,
       size: Size(width.toDouble(), height.toDouble()),
-      projectId: projectId is String ? projectId : null,
+      projectId: text('projectId'),
+      serverId: text('serverId'),
+      sessionId: text('sessionId'),
+      title: text('title'),
     );
+    if (kind == XrWindowKind.chat &&
+        (window.serverId == null || window.sessionId == null)) {
+      return null;
+    }
+    return window;
   }
 }
 
 /// Where each window sits on the shared canvas, in logical pixels: the app
-/// window at the top left, then the extra windows left to right.
+/// window at the top left, then the extra windows left to right in rows no
+/// wider than [maxWidth]. The engine draws the whole canvas every frame, so
+/// rows keep it near square instead of one long strip.
 ({Size canvas, Map<String, Rect> rects}) xrCanvasLayout(
   Size main,
-  List<XrWindow> windows,
-) {
+  List<XrWindow> windows, {
+  double maxWidth = double.infinity,
+}) {
   final rects = <String, Rect>{};
   var left = main.width;
-  var height = main.height;
+  var top = 0.0;
+  var rowBottom = main.height;
+  var width = main.width;
   for (final window in windows) {
-    rects[window.id] = Offset(left, 0) & window.size;
+    if (left > 0 && left + window.size.width > maxWidth) {
+      left = 0;
+      top = rowBottom;
+    }
+    rects[window.id] = Offset(left, top) & window.size;
     left += window.size.width;
-    if (window.size.height > height) height = window.size.height;
+    if (left > width) width = left;
+    if (top + window.size.height > rowBottom) {
+      rowBottom = top + window.size.height;
+    }
   }
-  return (canvas: Size(left, height), rects: rects);
+  return (canvas: Size(width, rowBottom), rects: rects);
 }
 
 /// Logical size of the minimized status strip for [rows] sessions.
@@ -104,14 +146,22 @@ class XrController extends ChangeNotifier {
   static const double stripRowHeight = 44;
   static const int stripRows = 6;
 
+  /// Most chat windows open at once. Each one adds its area to the canvas
+  /// the engine draws every frame.
+  static const int maxChatWindows = 8;
+
+  /// Widest the canvas gets, in physical pixels, before windows wrap to a
+  /// new row. Well under the GPU's texture limit.
+  static const double maxCanvasPixels = 6144;
+
   bool _available = false;
   bool _minimized = false;
   Size? _main;
   final List<XrWindow> _windows = [];
 
-  /// Each kind's last size, and which were open, kept across runs.
+  /// Each kind's last size, and which windows were open, kept across runs.
   final Map<XrWindowKind, XrWindow> _remembered = {};
-  List<XrWindowKind> _lastOpen = [];
+  List<XrWindow> _lastOpen = [];
 
   bool get available => _available;
   bool get minimized => _minimized;
@@ -122,7 +172,11 @@ class XrController extends ChangeNotifier {
   List<XrWindow> get windows => List.unmodifiable(_windows);
 
   /// Whether a saved layout has windows that are not open now.
-  bool get canRecall => _lastOpen.any((k) => !_windows.any((w) => w.kind == k));
+  bool get canRecall =>
+      _lastOpen.any((saved) => !_windows.any((w) => w.id == saved.id));
+
+  int get chatWindowCount =>
+      _windows.where((w) => w.kind == XrWindowKind.chat).length;
 
   /// Asks the native side whether this is an Android XR device, and loads
   /// the saved layout when it is.
@@ -185,19 +239,74 @@ class XrController extends ChangeNotifier {
     await _applyLayout();
   }
 
+  /// Opens [sessionId] in a chat window of its own, or brings its window
+  /// to the front. False when [maxChatWindows] are already open.
+  Future<bool> openChat({
+    required String serverId,
+    required String sessionId,
+    required String title,
+  }) async {
+    if (!_available || _minimized) return false;
+    final existing = _windows
+        .where((w) => w.kind == XrWindowKind.chat && w.sessionId == sessionId)
+        .firstOrNull;
+    if (existing != null) {
+      await _channel.invokeMethod<bool>('focus', {
+        'id': existing.id,
+        'title': existing.windowTitle,
+      });
+      return true;
+    }
+    if (chatWindowCount >= maxChatWindows) return false;
+    if (!await _ensureWorkspace()) return false;
+    _windows.add(
+      XrWindow(
+        kind: XrWindowKind.chat,
+        size:
+            _remembered[XrWindowKind.chat]?.size ??
+            XrWindowKind.chat.defaultSize,
+        serverId: serverId,
+        sessionId: sessionId,
+        title: title,
+      ),
+    );
+    await _applyLayout();
+    return true;
+  }
+
   /// Opens every window that was open last time.
   Future<void> recall() async {
-    for (final kind in _lastOpen.toList()) {
-      await open(kind);
+    for (final saved in _lastOpen.toList()) {
+      if (saved.kind == XrWindowKind.chat) {
+        await openChat(
+          serverId: saved.serverId!,
+          sessionId: saved.sessionId!,
+          title: saved.windowTitle,
+        );
+      } else {
+        await open(saved.kind);
+      }
     }
   }
 
-  Future<void> close(XrWindowKind kind) async {
-    _windows.removeWhere((w) => w.kind == kind);
+  Future<void> close(XrWindow window) async {
+    _windows.removeWhere((w) => w.id == window.id);
     if (_windows.isEmpty) return closeAll();
-    _lastOpen = [for (final w in _windows) w.kind];
+    _lastOpen = _snapshot();
     await _applyLayout();
   }
+
+  List<XrWindow> _snapshot() => [
+    for (final w in _windows)
+      XrWindow(
+        kind: w.kind,
+        size: w.size,
+        projectId: w.projectId,
+        serverId: w.serverId,
+        sessionId: w.sessionId,
+        title: w.title,
+      ),
+  ];
 
   /// Closes every extra window and returns the app to its normal window.
   /// The layout stays saved for [recall].
@@ -224,7 +333,7 @@ class XrController extends ChangeNotifier {
     final main = _main;
     if (main == null) return;
     final dpr = _dpr;
-    final layout = xrCanvasLayout(main, _windows);
+    final layout = canvasLayout();
     notifyListeners();
     _remember();
     await _channel.invokeMethod<bool>('layout', {
@@ -234,7 +343,7 @@ class XrController extends ChangeNotifier {
         for (final window in _windows)
           {
             'id': window.id,
-            'title': window.kind.title,
+            'title': window.windowTitle,
             'left': (layout.rects[window.id]!.left * dpr).round(),
             'top': (layout.rects[window.id]!.top * dpr).round(),
             'width': (window.size.width * dpr).round(),
@@ -260,7 +369,7 @@ class XrController extends ChangeNotifier {
     if (window == null) return null;
     switch (call.method) {
       case 'windowClosed':
-        await close(window.kind);
+        await close(window);
       case 'windowResized':
         final width = args['width'];
         final height = args['height'];
@@ -272,6 +381,12 @@ class XrController extends ChangeNotifier {
     return null;
   }
 
+  /// The current windows' places on the canvas.
+  ({Size canvas, Map<String, Rect> rects}) canvasLayout() {
+    final main = _main ?? Size.zero;
+    return xrCanvasLayout(main, _windows, maxWidth: maxCanvasPixels / _dpr);
+  }
+
   void _remember() {
     for (final window in _windows) {
       _remembered[window.kind] = XrWindow(
@@ -280,7 +395,7 @@ class XrController extends ChangeNotifier {
         projectId: window.projectId,
       );
     }
-    if (_windows.isNotEmpty) _lastOpen = [for (final w in _windows) w.kind];
+    if (_windows.isNotEmpty) _lastOpen = _snapshot();
     unawaited(_save());
   }
 
@@ -290,7 +405,7 @@ class XrController extends ChangeNotifier {
       _prefsKey,
       jsonEncode({
         'windows': [for (final w in _remembered.values) w.toJson()],
-        'open': [for (final k in _lastOpen) k.name],
+        'open': [for (final w in _lastOpen) w.toJson()],
       }),
     );
   }
@@ -317,8 +432,12 @@ class XrController extends ChangeNotifier {
     if (open is List) {
       final byName = XrWindowKind.values.asNameMap();
       _lastOpen = [
-        for (final name in open)
-          if (byName[name] != null) byName[name]!,
+        for (final item in open)
+          // Before chat windows, the list held kind names.
+          if (item is String && byName[item] != null)
+            XrWindow(kind: byName[item]!, size: byName[item]!.defaultSize)
+          else if (XrWindow.fromJson(item) case final XrWindow window)
+            window,
       ];
     }
   }

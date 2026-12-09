@@ -34,6 +34,8 @@ import '../widgets/light_backdrop.dart';
 import '../widgets/second_ticker.dart';
 import '../widgets/fleeting_time_left.dart';
 import '../widgets/app_bottom_sheet.dart';
+import '../widgets/xr_host.dart';
+import '../widgets/xr_side_chat.dart';
 import '../services/board_store.dart';
 import 'boards/board_view.dart' show BoardScreen;
 import 'package:app/platform/app_platform.dart';
@@ -431,6 +433,22 @@ class _SessionsTabState extends State<SessionsTab> {
             serverId == provider.activeSessionServerId)) {
       await openConversation(context);
       return;
+    }
+    // In an extra XR window, a session opens in a chat window of its own.
+    if (sessionId != null && !sdkSession && XrWindowScope.contains(context)) {
+      final session = provider.sessions
+          .where(
+            (s) =>
+                s.id == sessionId &&
+                (serverId == null ||
+                    serverId.isEmpty ||
+                    s.serverId == serverId),
+          )
+          .firstOrNull;
+      if (session != null) {
+        await openXrChatWindow(context, session);
+        return;
+      }
     }
     setState(() => _openingSessionKey = openKey);
     var accessServerId = serverId;

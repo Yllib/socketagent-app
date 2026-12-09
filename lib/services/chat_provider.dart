@@ -73,6 +73,7 @@ import 'computer_links.dart';
 import 'device_auth.dart';
 import 'device_name.dart';
 import '../models/active_browser_session.dart';
+import 'session_chat.dart';
 import 'view_sync.dart';
 import 'websocket_service.dart';
 import 'upload_ack_gate.dart';
@@ -6059,6 +6060,9 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
         case 'abort_ack':
           _handleAbortAck(msg, serverId);
           break;
+        case 'side_prompt_ack':
+          _handleSidePromptAck(msg, serverId);
+          break;
         case 'subagent_result':
           _handleSubagentResult(msg);
           break;
@@ -6132,6 +6136,10 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
               final sessionTransfer = msg['sessionTransfer'];
               _serverSessionTransferVersions[serverId] = sessionTransfer is Map
                   ? (sessionTransfer['version'] as num?)?.toInt() ?? 0
+                  : 0;
+              final sidePrompt = msg['sidePrompt'];
+              _serverSidePromptVersions[serverId] = sidePrompt is Map
+                  ? (sidePrompt['version'] as num?)?.toInt() ?? 0
                   : 0;
               final codexGoals = msg['codexGoals'];
               _serverCodexGoalVersions[serverId] = codexGoals is Map
@@ -15869,6 +15877,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
           );
     _viewSyncs[serverId] = sync;
     sync.watchTranscript(_transcriptViewSessionFor(serverId));
+    sync.watchSideTranscripts(_sideSessionIds(serverId));
     if (reuse) {
       _connMgr.sendToServer(serverId, sync.resetMessage('capabilities'));
       return;
@@ -15971,6 +15980,112 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (changed.transcript case final page?) {
       _queueTranscriptView(page, serverId);
     }
+    for (final page in changed.side.values) {
+      _sideChats['$serverId:${page.sessionId}']?.applyPage(page);
+    }
+  }
+
+  // ── XR side chats ──
+  // Extra chat windows on Android XR, each following one session through its
+  // own transcript view (SessionChat). They leave the open chat's state
+  // alone: sends go out as `side_prompt`, which does not move the
+  // connection's open session.
+
+  final Map<String, SessionChat> _sideChats = {};
+  final Map<String, int> _serverSidePromptVersions = {};
+
+  Set<String> _sideSessionIds(String serverId) => {
+    for (final chat in _sideChats.values)
+      if (chat.serverId == serverId) chat.sessionId,
+  };
+
+  /// The side chat for [sessionId], created and subscribed on first use.
+  /// Each call takes a reference; release it with [releaseSideChat].
+  SessionChat sideChat(String serverId, String sessionId) {
+    final key = '$serverId:$sessionId';
+    final existing = _sideChats[key];
+    if (existing != null) return existing;
+    final chat = SessionChat(serverId: serverId, sessionId: sessionId);
+    _sideChats[key] = chat;
+    _resubscribeSideChats(serverId);
+    return chat;
+  }
+
+  void releaseSideChat(SessionChat chat) {
+    final key = '${chat.serverId}:${chat.sessionId}';
+    if (_sideChats[key] != chat) return;
+    _sideChats.remove(key);
+    _resubscribeSideChats(chat.serverId);
+    chat.dispose();
+  }
+
+  void _resubscribeSideChats(String serverId) {
+    final set = _viewSyncs[serverId]?.watchSideTranscripts(
+      _sideSessionIds(serverId),
+    );
+    if (set != null) _connMgr.sendToServer(serverId, set);
+  }
+
+  /// Sends [text] to [chat]'s session as the user's prompt.
+  void sendSidePrompt(SessionChat chat, String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+    if ((_serverSidePromptVersions[chat.serverId] ?? 0) < 1) {
+      chat.failSend(
+        'This computer\'s server is too old to take messages from this '
+        'window. Open the chat in the main window.',
+      );
+      return;
+    }
+    final message = ChatMessage.userText(trimmed)..isPending = true;
+    final sent = _connMgr.sendToServer(chat.serverId, {
+      'type': 'side_prompt',
+      'sessionId': chat.sessionId,
+      'text': trimmed,
+      'messageId': message.id,
+    });
+    if (!sent) {
+      chat.failSend('Not sent: the computer is not connected.');
+      return;
+    }
+    chat.addPending(message);
+  }
+
+  /// Stops [chat]'s session's run, like Stop in the open chat.
+  void stopSideSession(SessionChat chat) {
+    _connMgr.sendToServer(chat.serverId, {
+      'type': 'abort',
+      'requestId': 'side_${DateTime.now().microsecondsSinceEpoch}',
+      'sessionId': chat.sessionId,
+    });
+  }
+
+  /// Answers a question card shown in [chat]'s window.
+  Future<void> answerSideQuestion(
+    SessionChat chat,
+    String questionId,
+    Map<String, String> answers,
+  ) async {
+    final queued = await _sendDurableCommand(chat.serverId, {
+      'type': 'answer',
+      'sessionId': chat.sessionId,
+      'questionId': questionId,
+      'answers': answers,
+    }, 'Answer: ${answers.values.join(', ')}');
+    if (!queued) return;
+    for (final message in chat.messages) {
+      if (message.questionId == questionId) {
+        message.answered = true;
+        message.answers = Map<String, String>.from(answers);
+      }
+    }
+    chat.notifyListeners();
+  }
+
+  void _handleSidePromptAck(Map<String, dynamic> msg, String? serverId) {
+    final chat = _sideChats['$serverId:${msg['sessionId']}'];
+    if (chat == null || msg['ok'] != false) return;
+    chat.failSend('Not sent: ${msg['error'] ?? 'the computer refused it'}');
   }
 
   ({TranscriptPage page, String serverId})? _pendingTranscriptView;

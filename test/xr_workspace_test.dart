@@ -32,6 +32,43 @@ void main() {
     expect(layout.canvas, const Size(1880, 640));
   });
 
+  test('windows wrap to a new row past the widest canvas', () {
+    XrWindow chat(String id) => XrWindow(
+      kind: XrWindowKind.chat,
+      size: const Size(500, 700),
+      serverId: 's',
+      sessionId: id,
+    );
+    final layout = xrCanvasLayout(const Size(800, 600), [
+      chat('a'),
+      chat('b'),
+      chat('c'),
+    ], maxWidth: 1900);
+    expect(layout.rects['chat-a'], const Rect.fromLTWH(800, 0, 500, 700));
+    expect(layout.rects['chat-b'], const Rect.fromLTWH(1300, 0, 500, 700));
+    expect(layout.rects['chat-c'], const Rect.fromLTWH(0, 700, 500, 700));
+    expect(layout.canvas, const Size(1800, 1400));
+  });
+
+  test('a saved chat window keeps its session', () {
+    final window = XrWindow(
+      kind: XrWindowKind.chat,
+      size: const Size(500, 700),
+      serverId: 's1',
+      sessionId: 'abc',
+      title: 'Fix the build',
+    );
+    final back = XrWindow.fromJson(window.toJson())!;
+    expect(back.id, 'chat-abc');
+    expect(back.serverId, 's1');
+    expect(back.windowTitle, 'Fix the build');
+    // A chat without a session cannot be reopened.
+    expect(
+      XrWindow.fromJson({'kind': 'chat', 'width': 1, 'height': 1}),
+      isNull,
+    );
+  });
+
   test('a saved window keeps its size and board', () {
     final window = XrWindow(
       kind: XrWindowKind.board,
