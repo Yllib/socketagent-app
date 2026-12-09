@@ -24,15 +24,13 @@ enum XrWindowKind {
   final Size defaultSize;
 }
 
-/// An open extra window. [size] is in logical pixels; [pose] is where the
-/// user left it relative to the app window, as the native side reports it
-/// (translation x, y, z in meters, then a quaternion x, y, z, w).
+/// An open extra window. [size] is in logical pixels: the size its
+/// Android window had when the user last resized it.
 class XrWindow {
-  XrWindow({required this.kind, required this.size, this.pose, this.projectId});
+  XrWindow({required this.kind, required this.size, this.projectId});
 
   final XrWindowKind kind;
   Size size;
-  List<double>? pose;
 
   /// The board a [XrWindowKind.board] window shows.
   String? projectId;
@@ -43,7 +41,6 @@ class XrWindow {
     'kind': kind.name,
     'width': size.width,
     'height': size.height,
-    if (pose != null) 'pose': pose,
     if (projectId != null) 'projectId': projectId,
   };
 
@@ -53,14 +50,10 @@ class XrWindow {
     final width = json['width'];
     final height = json['height'];
     if (kind == null || width is! num || height is! num) return null;
-    final pose = json['pose'];
     final projectId = json['projectId'];
     return XrWindow(
       kind: kind,
       size: Size(width.toDouble(), height.toDouble()),
-      pose: pose is List && pose.length == 7 && pose.every((v) => v is num)
-          ? [for (final v in pose) (v as num).toDouble()]
-          : null,
       projectId: projectId is String ? projectId : null,
     );
   }
@@ -91,21 +84,22 @@ Size xrStripSize(int rows) => Size(
 );
 
 /// Android XR support: minimizing the app to a status strip, and extra
-/// windows that sit beside the app window in space. The native side is
+/// windows that are ordinary Android windows among the user's other apps.
+/// The system places, moves, resizes and closes them. The native side is
 /// `XrBridge.kt`. On every other device [available] stays false and nothing
 /// here runs.
 ///
 /// Flutter draws one view per engine, so while extra windows are open the
 /// engine draws one wide canvas. The app window shows its top-left corner
-/// and each XR panel shows its own rectangle ([xrCanvasLayout]). The host
-/// widget (`lib/widgets/xr_host.dart`) draws to match.
+/// and each extra window shows its own rectangle ([xrCanvasLayout]). The
+/// host widget (`lib/widgets/xr_host.dart`) draws to match.
 class XrController extends ChangeNotifier {
   XrController._();
 
   static final XrController shared = XrController._();
 
   static const _channel = MethodChannel('com.socketagent.app/xr');
-  static const _prefsKey = 'xr.layout.v2';
+  static const _prefsKey = 'xr.layout.v3';
   static const double stripHeader = 34;
   static const double stripRowHeight = 44;
   static const int stripRows = 6;
@@ -115,7 +109,7 @@ class XrController extends ChangeNotifier {
   Size? _main;
   final List<XrWindow> _windows = [];
 
-  /// Where each kind was last left, and which were open, kept across runs.
+  /// Each kind's last size, and which were open, kept across runs.
   final Map<XrWindowKind, XrWindow> _remembered = {};
   List<XrWindowKind> _lastOpen = [];
 
@@ -169,7 +163,7 @@ class XrController extends ChangeNotifier {
     await _channel.invokeMethod<bool>('restore');
   }
 
-  /// Opens [kind] beside the app window, where it was last left.
+  /// Opens [kind] in its own window at its last size.
   Future<void> open(XrWindowKind kind, {String? projectId}) async {
     if (!_available || _minimized) return;
     final existing = _windows.where((w) => w.kind == kind).firstOrNull;
@@ -185,14 +179,13 @@ class XrController extends ChangeNotifier {
       XrWindow(
         kind: kind,
         size: saved?.size ?? kind.defaultSize,
-        pose: saved?.pose,
         projectId: projectId ?? saved?.projectId,
       ),
     );
     await _applyLayout();
   }
 
-  /// Opens every window that was open last time, at its saved place.
+  /// Opens every window that was open last time.
   Future<void> recall() async {
     for (final kind in _lastOpen.toList()) {
       await open(kind);
@@ -246,7 +239,6 @@ class XrController extends ChangeNotifier {
             'top': (layout.rects[window.id]!.top * dpr).round(),
             'width': (window.size.width * dpr).round(),
             'height': (window.size.height * dpr).round(),
-            if (window.pose != null) 'pose': window.pose,
           },
       ],
     });
@@ -255,15 +247,20 @@ class XrController extends ChangeNotifier {
   Future<Object?> _onNativeCall(MethodCall call) async {
     final args = call.arguments;
     if (args is! Map) return null;
+    if (call.method == 'mainResized') {
+      final width = args['width'];
+      final height = args['height'];
+      if (_main != null && width is num && height is num) {
+        _main = Size(width / _dpr, height / _dpr);
+        await _applyLayout();
+      }
+      return null;
+    }
     final window = _windows.where((w) => w.id == args['id']).firstOrNull;
     if (window == null) return null;
     switch (call.method) {
-      case 'windowMoved':
-        final pose = args['pose'];
-        if (pose is List && pose.length == 7) {
-          window.pose = [for (final v in pose) (v as num).toDouble()];
-          _remember();
-        }
+      case 'windowClosed':
+        await close(window.kind);
       case 'windowResized':
         final width = args['width'];
         final height = args['height'];
@@ -280,7 +277,6 @@ class XrController extends ChangeNotifier {
       _remembered[window.kind] = XrWindow(
         kind: window.kind,
         size: window.size,
-        pose: window.pose,
         projectId: window.projectId,
       );
     }

@@ -34,6 +34,16 @@
         <provider
             android:name="com.google.firebase.provider.FirebaseInitProvider"
             tools:node="remove" />
+        <!-- Extra windows on Android XR (XrWindowActivity.kt). Each window id is
+             its own document task, so it sits among the user's other apps. -->
+        <activity
+            android:name=".XrWindowActivity"
+            android:exported="false"
+            android:taskAffinity="com.socketagent.app.xrwindow"
+            android:documentLaunchMode="intoExisting"
+            android:resizeableActivity="true"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

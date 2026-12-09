@@ -302,6 +302,10 @@ Future<void> openConversation(
     Navigator.of(context).popUntil((route) => route.isFirst);
     return;
   }
+  // From an extra XR window, the chat opens in the app window.
+  if (XrWindowScope.contains(context)) {
+    return openChatInAppWindow(autoStartVoice: autoStartVoice);
+  }
   await Navigator.of(context).push(
     MaterialPageRoute(
       builder: (_) => HomeScreen(autoStartVoice: autoStartVoice),

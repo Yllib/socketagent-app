@@ -32,17 +32,15 @@ void main() {
     expect(layout.canvas, const Size(1880, 640));
   });
 
-  test('a saved window keeps its size, pose and board', () {
+  test('a saved window keeps its size and board', () {
     final window = XrWindow(
       kind: XrWindowKind.board,
       size: const Size(700, 500),
-      pose: [0.5, 0, -0.1, 0, 0.1, 0, 0.99],
       projectId: 'p1',
     );
     final back = XrWindow.fromJson(window.toJson())!;
     expect(back.kind, XrWindowKind.board);
     expect(back.size, const Size(700, 500));
-    expect(back.pose, window.pose);
     expect(back.projectId, 'p1');
     expect(XrWindow.fromJson({'kind': 'gone', 'width': 1, 'height': 1}), null);
   });

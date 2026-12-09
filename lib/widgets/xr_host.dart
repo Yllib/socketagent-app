@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../models/message.dart';
 import '../screens/boards/board_view.dart';
 import '../screens/home_screen.dart';
+import '../screens/sessions_screen.dart';
 import '../services/chat_provider.dart';
 import '../services/xr_workspace.dart';
 
@@ -37,7 +38,7 @@ class XrHost extends StatelessWidget {
           return Stack(
             children: [
               Offstage(child: app),
-              const Positioned.fill(child: XrSessionList(strip: true)),
+              const Positioned.fill(child: XrStatusStrip()),
             ],
           );
         }
@@ -79,8 +80,21 @@ class XrHost extends StatelessWidget {
   }
 }
 
-/// An extra window: a title row with close, then its content in its own
-/// navigator so pages it opens stay inside it.
+/// Marks a subtree as inside an extra XR window, so opening a chat from it
+/// goes to the app window ([openConversation] checks it).
+class XrWindowScope extends InheritedWidget {
+  const XrWindowScope({super.key, required super.child});
+
+  static bool contains(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<XrWindowScope>() != null;
+
+  @override
+  bool updateShouldNotify(XrWindowScope oldWidget) => false;
+}
+
+/// An extra window's content, in its own navigator so pages and dialogs it
+/// opens stay inside it. The system's window frame carries the title and
+/// close button.
 class _XrWindowFrame extends StatelessWidget {
   const _XrWindowFrame({required this.window});
 
@@ -88,85 +102,39 @@ class _XrWindowFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Material(
-      color: Colors.black,
-      child: Column(
-        children: [
-          SizedBox(
-            height: 36,
-            child: Row(
-              children: [
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Text(
-                    window.kind.title,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-                InkWell(
-                  key: Key('xr-close-${window.id}'),
-                  onTap: () => XrController.shared.close(window.kind),
-                  child: const SizedBox(
-                    width: 44,
-                    height: 36,
-                    child: Icon(Icons.close, size: 18, color: Colors.white),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: switch (window.kind) {
-              XrWindowKind.status => const XrSessionList(strip: false),
-              XrWindowKind.board => _BoardWindow(projectId: window.projectId),
-            },
-          ),
-        ],
+    final projectId = window.projectId;
+    final Widget page = switch (window.kind) {
+      // The regular session list, in the desktop sidebar's form.
+      XrWindowKind.status => const SessionsTab(sidebar: true),
+      XrWindowKind.board when projectId != null => BoardScreen(
+        projectId: projectId,
+        chatId: context.read<ChatProvider>().activeSessionId,
       ),
-    );
-  }
-}
-
-class _BoardWindow extends StatelessWidget {
-  const _BoardWindow({required this.projectId});
-
-  final String? projectId;
-
-  @override
-  Widget build(BuildContext context) {
-    final projectId = this.projectId;
-    if (projectId == null) {
-      return const Center(child: Text('No board for this chat'));
-    }
-    return Navigator(
-      key: ValueKey(projectId),
-      onGenerateRoute: (_) => MaterialPageRoute<void>(
-        builder: (context) => BoardScreen(
-          projectId: projectId,
-          chatId: context.read<ChatProvider>().activeSessionId,
+      XrWindowKind.board => const Center(child: Text('No board for this chat')),
+    };
+    return XrWindowScope(
+      child: Material(
+        color: Colors.black,
+        child: Navigator(
+          key: ValueKey('${window.id}:$projectId'),
+          onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => page),
         ),
       ),
     );
   }
 }
 
-/// Sessions with what each is doing, running ones first. Tapping one opens
-/// it in the app window, restoring the app first when it is minimized.
-/// [strip] is the minimized form: at most [XrController.stripRows] rows
-/// under a header that restores the app.
-class XrSessionList extends StatefulWidget {
-  const XrSessionList({super.key, required this.strip});
-
-  final bool strip;
+/// The minimized app: up to [XrController.stripRows] sessions with what
+/// each is doing, running ones first, under a header that restores the app.
+/// Tapping a session restores the app on it.
+class XrStatusStrip extends StatefulWidget {
+  const XrStatusStrip({super.key});
 
   @override
-  State<XrSessionList> createState() => _XrSessionListState();
+  State<XrStatusStrip> createState() => _XrStatusStripState();
 }
 
-class _XrSessionListState extends State<XrSessionList> {
+class _XrStatusStripState extends State<XrStatusStrip> {
   // Refreshes the "Working 12m" times. A timer, not an animation.
   Timer? _tick;
 
@@ -186,44 +154,37 @@ class _XrSessionListState extends State<XrSessionList> {
   Widget build(BuildContext context) {
     final provider = context.watch<ChatProvider>();
     final sessions = xrSessionOrder(provider.sessions);
-    final shown = widget.strip
-        ? sessions.take(XrController.stripRows).toList()
-        : sessions;
+    final shown = sessions.take(XrController.stripRows).toList();
     final working = sessions.where((s) => s.running).length;
     final now = DateTime.now();
     return Material(
       color: Colors.black,
       child: Column(
         children: [
-          if (widget.strip)
-            InkWell(
-              key: const Key('xr-restore'),
-              onTap: XrController.shared.restore,
-              child: SizedBox(
-                height: XrController.stripHeader,
-                child: Row(
-                  children: [
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Text(
-                        working == 0 ? 'Nothing running' : '$working working',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
+          InkWell(
+            key: const Key('xr-restore'),
+            onTap: XrController.shared.restore,
+            child: SizedBox(
+              height: XrController.stripHeader,
+              child: Row(
+                children: [
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Text(
+                      working == 0 ? 'Nothing running' : '$working working',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                    const Icon(
-                      Icons.open_in_full,
-                      size: 16,
-                      color: Colors.white,
-                    ),
-                    const SizedBox(width: 14),
-                  ],
-                ),
+                  ),
+                  const Icon(Icons.open_in_full, size: 16, color: Colors.white),
+                  const SizedBox(width: 14),
+                ],
               ),
             ),
+          ),
           Expanded(
             child: ListView.builder(
               padding: EdgeInsets.zero,
@@ -319,18 +280,28 @@ String xrSessionLine(Session session, DateTime now) {
 
 /// Opens [session] in the app window, restoring the app when minimized.
 Future<void> openXrSession(ChatProvider provider, Session session) async {
-  await XrController.shared.restore();
   final sameServer =
       provider.activeSessionServerId == null ||
       provider.activeSessionServerId == session.serverId;
   if (session.id != provider.activeSessionId || !sameServer) {
     provider.resumeSession(session.id, serverId: session.serverId);
   }
+  await openChatInAppWindow();
+}
+
+/// Shows the active chat in the app window, from anywhere: the status strip
+/// or an extra window.
+Future<void> openChatInAppWindow({bool autoStartVoice = false}) async {
+  await XrController.shared.restore();
   final navigator = appNavigatorKey.currentState;
   if (navigator == null) return;
   navigator.popUntil((route) => route.isFirst);
   unawaited(
-    navigator.push(MaterialPageRoute<void>(builder: (_) => const HomeScreen())),
+    navigator.push(
+      MaterialPageRoute<void>(
+        builder: (_) => HomeScreen(autoStartVoice: autoStartVoice),
+      ),
+    ),
   );
 }
 
