@@ -67,6 +67,7 @@ import 'boards/board_view.dart' show BoardScreen;
 import 'package:app/platform/app_platform.dart';
 import '../models/agent_backend.dart';
 import '../widgets/xr_host.dart';
+import '../services/xr_workspace.dart';
 
 /// One row of the context dialog, optionally opening onto its own rows.
 ///
@@ -4116,71 +4117,62 @@ class _ChatScreenState extends State<_ChatScreen> {
               if (provider.pushToTalk &&
                   MediaQuery.of(context).viewInsets.bottom > 0)
                 // Inline PTT button when keyboard is showing
-                SizedBox(
-                  height: 44,
-                  child: Center(
-                    child: Listener(
-                      onPointerDown: (_) {
-                        _startPushToTalk(provider);
-                      },
-                      onPointerUp: (_) {
-                        _stopPushToTalk(provider);
-                      },
-                      onPointerCancel: (_) {
-                        _stopPushToTalk(provider);
-                      },
-                      child: Container(
-                        width: 40,
-                        height: 40,
-                        margin: const EdgeInsets.only(right: 4),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: provider.isListening
-                              ? context.palette.danger
-                              : theme.colorScheme.primaryContainer,
-                        ),
-                        child: Icon(
-                          provider.isListening ? Icons.mic : Icons.mic_none,
-                          size: 20,
-                          color: provider.isListening
-                              ? Colors.white
-                              : theme.colorScheme.onPrimaryContainer,
-                        ),
+                _ComposerSlot(
+                  child: Listener(
+                    onPointerDown: (_) {
+                      _startPushToTalk(provider);
+                    },
+                    onPointerUp: (_) {
+                      _stopPushToTalk(provider);
+                    },
+                    onPointerCancel: (_) {
+                      _stopPushToTalk(provider);
+                    },
+                    child: Container(
+                      width: 40,
+                      height: 40,
+                      margin: const EdgeInsets.only(right: 4),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: provider.isListening
+                            ? context.palette.danger
+                            : theme.colorScheme.primaryContainer,
+                      ),
+                      child: Icon(
+                        provider.isListening ? Icons.mic : Icons.mic_none,
+                        size: 20,
+                        color: provider.isListening
+                            ? Colors.white
+                            : theme.colorScheme.onPrimaryContainer,
                       ),
                     ),
                   ),
                 )
               else if (!provider.pushToTalk)
-                SizedBox(
-                  height: 44,
-                  child: Center(
-                    child: VoiceButton(
-                      isListening: provider.isListening,
-                      onPressed: () => provider.toggleListening(
-                        existingText: _textController.text,
-                      ),
+                _ComposerSlot(
+                  child: VoiceButton(
+                    isListening: provider.isListening,
+                    onPressed: () => provider.toggleListening(
+                      existingText: _textController.text,
                     ),
                   ),
                 ),
               // Realtime voice is its own mode with its own model, so it
               // gets its own button next to the regular speech-to-text mic.
               if (provider.activeSessionBackend == 'codex')
-                SizedBox(
-                  height: 44,
-                  child: Center(
-                    child: IconButton(
-                      icon: Icon(
-                        Icons.graphic_eq,
-                        color: theme.colorScheme.onSurface.withAlpha(178),
-                        size: 22,
-                      ),
-                      tooltip: 'Voice call',
-                      onPressed: () => _openRealtimeCall(provider),
-                      padding: const EdgeInsets.all(8),
-                      constraints: const BoxConstraints(
-                        minWidth: 40,
-                        minHeight: 40,
-                      ),
+                _ComposerSlot(
+                  child: IconButton(
+                    icon: Icon(
+                      Icons.graphic_eq,
+                      color: theme.colorScheme.onSurface.withAlpha(178),
+                      size: 22,
+                    ),
+                    tooltip: 'Voice call',
+                    onPressed: () => _openRealtimeCall(provider),
+                    padding: const EdgeInsets.all(8),
+                    constraints: const BoxConstraints(
+                      minWidth: 40,
+                      minHeight: 40,
                     ),
                   ),
                 ),
@@ -4218,22 +4210,22 @@ class _ChatScreenState extends State<_ChatScreen> {
                         isDense: true,
                         // Attach lives inside the pill, so the text gets
                         // the width a separate button took.
-                        prefixIconConstraints: const BoxConstraints(
-                          minWidth: 40,
-                          minHeight: 40,
+                        prefixIconConstraints: BoxConstraints(
+                          minWidth: 40 * _ComposerSlot.scale,
+                          minHeight: 40 * _ComposerSlot.scale,
                         ),
                         prefixIcon: Builder(
                           builder: (buttonContext) => IconButton(
                             tooltip: 'Attach',
                             padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 40,
-                              minHeight: 40,
+                            constraints: BoxConstraints(
+                              minWidth: 40 * _ComposerSlot.scale,
+                              minHeight: 40 * _ComposerSlot.scale,
                             ),
                             icon: Icon(
                               Icons.attach_file,
                               color: theme.colorScheme.onSurface.withAlpha(178),
-                              size: 20,
+                              size: 20 * _ComposerSlot.scale,
                             ),
                             onPressed: () {
                               final box =
@@ -4266,52 +4258,43 @@ class _ChatScreenState extends State<_ChatScreen> {
               const SizedBox(width: 4),
               if (provider.isProcessing) ...[
                 // Send with priority: tap = next, long-press = popup menu
-                SizedBox(
-                  height: 44,
-                  child: Center(
-                    child: GestureDetector(
-                      onTap: () => _sendMessage(provider, priority: 'next'),
-                      onLongPressStart: (details) {
-                        _showPriorityMenu(
-                          context,
-                          details.globalPosition,
-                          provider,
-                          theme,
-                        );
-                      },
-                      child: Container(
-                        width: 40,
-                        height: 40,
-                        alignment: Alignment.center,
-                        child: Icon(
-                          Icons.send,
-                          color: theme.colorScheme.secondary,
-                        ),
+                _ComposerSlot(
+                  child: GestureDetector(
+                    onTap: () => _sendMessage(provider, priority: 'next'),
+                    onLongPressStart: (details) {
+                      _showPriorityMenu(
+                        context,
+                        details.globalPosition,
+                        provider,
+                        theme,
+                      );
+                    },
+                    child: Container(
+                      width: 40,
+                      height: 40,
+                      alignment: Alignment.center,
+                      child: Icon(
+                        Icons.send,
+                        color: theme.colorScheme.secondary,
                       ),
                     ),
                   ),
                 ),
-                SizedBox(
-                  height: 44,
-                  child: Center(
-                    child: HoldToStopButton(
-                      color: theme.colorScheme.error,
-                      onStop: () => provider.abortQuery(),
-                    ),
+                _ComposerSlot(
+                  child: HoldToStopButton(
+                    color: theme.colorScheme.error,
+                    onStop: () => provider.abortQuery(),
                   ),
                 ),
               ] else
-                SizedBox(
-                  height: 44,
-                  child: Center(
-                    child: IconButton(
-                      icon: Icon(Icons.send, color: theme.colorScheme.primary),
-                      onPressed: () => _sendMessage(provider),
-                      padding: const EdgeInsets.all(8),
-                      constraints: const BoxConstraints(
-                        minWidth: 40,
-                        minHeight: 40,
-                      ),
+                _ComposerSlot(
+                  child: IconButton(
+                    icon: Icon(Icons.send, color: theme.colorScheme.primary),
+                    onPressed: () => _sendMessage(provider),
+                    padding: const EdgeInsets.all(8),
+                    constraints: const BoxConstraints(
+                      minWidth: 40,
+                      minHeight: 40,
                     ),
                   ),
                 ),
@@ -4319,6 +4302,28 @@ class _ChatScreenState extends State<_ChatScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// One composer button's slot: a 44 px tall row cell around a 40 px button.
+/// On Android XR the whole slot, tap area included, is [scale] times larger,
+/// since a pinch aimed by eye lands less precisely than a finger.
+class _ComposerSlot extends StatelessWidget {
+  const _ComposerSlot({required this.child});
+
+  final Widget child;
+
+  static double get scale => XrController.shared.available ? 1.4 : 1;
+
+  @override
+  Widget build(BuildContext context) {
+    final slot = SizedBox(height: 44, child: Center(child: child));
+    final scale = _ComposerSlot.scale;
+    if (scale == 1) return slot;
+    return SizedBox(
+      height: 44 * scale,
+      child: FittedBox(child: slot),
     );
   }
 }
