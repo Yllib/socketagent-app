@@ -164,6 +164,8 @@ dependencies {
     // Android XR: minimize to a status strip and extra windows (XrBridge.kt).
     implementation 'androidx.xr.runtime:runtime:1.0.0'
     implementation 'androidx.xr.scenecore:scenecore:1.0.0'
+    // Lets R8 see the system interfaces Jetpack XR implements (xr-stubs/README.md).
+    compileOnly files('libs/xr-extensions-stubs.jar')
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
     implementation platform("com.google.firebase:firebase-bom:${firebaseSdkVersion}")
     implementation 'com.google.firebase:firebase-common'

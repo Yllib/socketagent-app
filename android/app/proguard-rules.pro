@@ -26,3 +26,4 @@
 
 # Android XR: the system provides these on XR devices (XrBridge.kt).
 -dontwarn com.android.extensions.xr.**
+# The interfaces Jetpack XR implements come from libs/xr-extensions-stubs.jar.
