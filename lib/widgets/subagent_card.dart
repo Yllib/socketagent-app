@@ -454,7 +454,11 @@ class _SubAgentCardState extends State<SubAgentCard> {
   Widget _buildChildMessage(ChatMessage msg) {
     final content = _buildChildContent(msg);
     if (msg.type == MessageType.text || content is SizedBox) return content;
-    return TimestampedChatCard(timestamp: msg.timestamp, child: content);
+    return TimestampedChatCard(
+      id: msg.id,
+      timestamp: msg.timestamp,
+      child: content,
+    );
   }
 
   Widget _buildChildContent(ChatMessage msg) {

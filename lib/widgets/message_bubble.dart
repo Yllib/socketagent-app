@@ -38,11 +38,6 @@ class MessageBubble extends StatelessWidget {
   onReport;
   final String? sourceServerId;
 
-  /// The chat hides the time on messages that follow another within five
-  /// minutes. A sent message still shows its delivery mark until the agent
-  /// has read it.
-  final bool showTimestamp;
-
   const MessageBubble({
     super.key,
     required this.message,
@@ -53,7 +48,6 @@ class MessageBubble extends StatelessWidget {
     this.onReadAloud,
     this.onReport,
     this.sourceServerId,
-    this.showTimestamp = true,
   });
 
   @override
@@ -76,38 +70,43 @@ class MessageBubble extends StatelessWidget {
     final uploadProgress = message.uploadProgress;
     final isUploading = isUser && uploadProgress != null;
 
-    return Align(
-      alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-      child: Column(
-        crossAxisAlignment: isUser
-            ? CrossAxisAlignment.end
-            : CrossAxisAlignment.start,
-        children: [
-          _buildBubbleStack(
-            context,
-            theme,
-            textColor,
-            isUser,
-            isPending,
-            priorityLabel,
-            hasActions,
-            hasMessageActions,
-          ),
-          if (showTimestamp || (isUser && message.uuid == null))
-            Padding(
-              padding: const EdgeInsets.only(left: 12, right: 12, bottom: 2),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (showTimestamp)
-                    MessageTimestamp(timestamp: message.timestamp),
-                  if (isUser) ..._deliveryMark(theme),
-                ],
-              ),
+    // The time shows once the user taps the message. A sent message shows
+    // its delivery mark until the agent has read it.
+    return TimeReveal(
+      id: message.id,
+      builder: (context, showTimestamp) => Align(
+        alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+        child: Column(
+          crossAxisAlignment: isUser
+              ? CrossAxisAlignment.end
+              : CrossAxisAlignment.start,
+          children: [
+            _buildBubbleStack(
+              context,
+              theme,
+              textColor,
+              isUser,
+              isPending,
+              priorityLabel,
+              hasActions,
+              hasMessageActions,
             ),
-          if (isUploading)
-            _buildUploadIndicator(context, theme, isUser, uploadProgress),
-        ],
+            if (showTimestamp || (isUser && message.uuid == null))
+              Padding(
+                padding: const EdgeInsets.only(left: 12, right: 12, bottom: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (showTimestamp)
+                      MessageTimestamp(timestamp: message.timestamp),
+                    if (isUser) ..._deliveryMark(theme),
+                  ],
+                ),
+              ),
+            if (isUploading)
+              _buildUploadIndicator(context, theme, isUser, uploadProgress),
+          ],
+        ),
       ),
     );
   }

@@ -811,25 +811,18 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
   List<({CondensedChatRow content, String rowKey})> _lastRenderedRows = [];
   List<({CondensedChatRow content, String rowKey})>? _rowsForWidget;
 
-  /// Rows that show their time: the first row, and any row more than five
-  /// minutes after the row before it. Cards inside a condensed group never
-  /// do; their keys are not top-level row keys.
-  Set<String> _timestampRowKeys = const {};
-
-  /// The [ChatView.hasMoreHistory] the timestamp sets were computed for.
+  /// The [ChatView.hasMoreHistory] the date rows were computed for.
   bool? _timestampsForMoreHistory;
 
-  /// Run boundaries that start a new day and so carry the date.
+  /// Run boundaries that start a new day and so carry the date. Each card's
+  /// own time stays hidden until the user taps the card ([TimeReveal]).
   Set<String> _dateRowKeys = const {};
 
-  static const _timestampGap = Duration(minutes: 5);
-
   void _assignTimestamps(List<_RenderRow> rows) {
-    final shown = <String>{};
     final dated = <String>{};
     DateTime? previous;
     // With more history above, the first row's predecessor is unknown, not
-    // absent. Leaving its time off also keeps the row's height fixed when
+    // absent. Leaving its date off also keeps the row's height fixed when
     // the next page lands above it.
     var first = widget.hasMoreHistory;
     for (final row in rows) {
@@ -846,13 +839,9 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
         if (previous == null || !_sameDay(previous, time)) {
           dated.add(row.rowKey);
         }
-      } else if (previous == null ||
-          time.difference(previous) > _timestampGap) {
-        shown.add(row.rowKey);
       }
       previous = time;
     }
-    _timestampRowKeys = shown;
     _dateRowKeys = dated;
   }
 
@@ -1478,7 +1467,9 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
             key: ValueKey<String>('condensed-work-toggle:$rowKey'),
             summaryKey: ValueKey<String>('condensed-work-summary:$rowKey'),
             expanded: expanded,
-            showTime: _timestampRowKeys.contains(rowKey),
+            // Its header expands the group on a tap, so an open group
+            // shows its start time instead.
+            showTime: expanded,
             onTap: () => _toggleCondensedGroup(rowKey),
           ),
           if (expanded && row.messages.isNotEmpty) ...[
@@ -1613,7 +1604,7 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
         pinned.row,
         key: ValueKey<String>('condensed-work-pinned:${pinned.rowKey}'),
         expanded: true,
-        showTime: _timestampRowKeys.contains(pinned.rowKey),
+        showTime: true,
         onTap: () => _collapseCondensedGroupFromPinnedHeader(pinned.rowKey),
       ),
     );
@@ -1709,8 +1700,11 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
         msg.type == MessageType.codexPlan) {
       return content;
     }
-    if (!_timestampRowKeys.contains(rowKey)) return content;
-    return TimestampedChatCard(timestamp: msg.timestamp, child: content);
+    return TimestampedChatCard(
+      id: _cardStateId(msg),
+      timestamp: msg.timestamp,
+      child: content,
+    );
   }
 
   Widget _buildMessageCard(ChatMessage msg, String rowKey) {
@@ -1724,9 +1718,11 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
             );
             return _withUndeliveredRow(
               msg,
-              _timestampRowKeys.contains(rowKey)
-                  ? TimestampedChatCard(timestamp: msg.timestamp, child: card)
-                  : card,
+              TimestampedChatCard(
+                id: _cardStateId(msg),
+                timestamp: msg.timestamp,
+                child: card,
+              ),
             );
           }
         }
@@ -1734,7 +1730,6 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
           msg,
           MessageBubble(
             message: msg,
-            showTimestamp: _timestampRowKeys.contains(rowKey),
             sourceServerId: widget.serverId,
             onRewindConversation: widget.onRewindConversation,
             codexRewind: widget.codexRewind,
@@ -1860,7 +1855,6 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
       case MessageType.result:
         return MessageBubble(
           message: msg,
-          showTimestamp: _timestampRowKeys.contains(rowKey),
           sourceServerId: widget.serverId,
           onReadAloud: widget.onReadAloud,
           onReport: widget.onReportAiResponse,

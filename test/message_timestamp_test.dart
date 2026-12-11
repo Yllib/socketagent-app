@@ -56,8 +56,12 @@ void main() {
     expect(find.byTooltip('Received by the computer'), findsOneWidget);
     await show(sent(delivery: MessageDelivery.failed));
     expect(find.byTooltip('Not delivered'), findsOneWidget);
-    // Once the agent has it, an earlier failure no longer matters.
+    // Once the agent has it, an earlier failure no longer matters. The read
+    // mark then sits with the time, which shows after a tap.
     await show(sent(delivery: MessageDelivery.failed, uuid: 'saved'));
+    expect(find.byType(Tooltip), findsNothing);
+    await tester.tap(find.byType(SelectableText));
+    await tester.pump();
     expect(find.byTooltip('Read by the agent'), findsOneWidget);
   });
 
@@ -66,7 +70,7 @@ void main() {
   ) async {
     for (final sender in [MessageSender.user, MessageSender.assistant]) {
       final message = ChatMessage(
-        id: 'text',
+        id: 'text-${sender.name}',
         sender: sender,
         type: MessageType.text,
         timestamp: DateTime(2026, 9, 22, 13, 42),
@@ -77,6 +81,10 @@ void main() {
           home: Scaffold(body: MessageBubble(message: message)),
         ),
       );
+      expect(find.byType(MessageTimestamp), findsNothing);
+      // A tap on the words, which the selection would otherwise take.
+      await tester.tap(find.text('Message body', findRichText: true));
+      await tester.pump();
       expect(find.byType(MessageTimestamp), findsOneWidget);
       expect(
         find.ancestor(
@@ -95,59 +103,100 @@ void main() {
     }
   });
 
-  testWidgets(
-    'chat gives text, tool and error cards their original timestamps',
-    (tester) async {
-      final messages = [
-        ChatMessage(
-          id: 'user',
-          sender: MessageSender.user,
-          type: MessageType.text,
-          timestamp: DateTime(2026, 9, 20, 10),
-          textContent: 'Run it',
+  testWidgets('a tap shows and hides the time on just that card', (
+    tester,
+  ) async {
+    final messages = [
+      ChatMessage(
+        id: 'user',
+        sender: MessageSender.user,
+        type: MessageType.text,
+        timestamp: DateTime(2026, 9, 20, 10),
+        textContent: 'Run it',
+      ),
+      ChatMessage(
+        id: 'reply',
+        sender: MessageSender.assistant,
+        type: MessageType.text,
+        timestamp: DateTime(2026, 9, 21, 11),
+        textContent: 'Done',
+      ),
+      ChatMessage(
+        id: 'error',
+        sender: MessageSender.system,
+        type: MessageType.error,
+        timestamp: DateTime(2026, 9, 22, 12),
+        textContent: 'Command failed',
+      ),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ChatView(
+            messages: messages,
+            isProcessing: false,
+            followLatest: false,
+            todos: const [],
+            onAnswer: (_, _) {},
+            onSecureInputSubmit: (_, _) {},
+            onSecureInputUseStored: (_, _) {},
+            onSecureInputCancel: (_) {},
+          ),
         ),
-        ChatMessage(
-          id: 'tool',
-          sender: MessageSender.assistant,
-          type: MessageType.toolCall,
-          timestamp: DateTime(2026, 9, 21, 11),
-          toolName: 'Bash',
-          toolInput: const {'command': 'pwd'},
-          toolOutput: '/tmp',
-        ),
-        ChatMessage(
-          id: 'error',
-          sender: MessageSender.system,
-          type: MessageType.error,
-          timestamp: DateTime(2026, 9, 22, 12),
-          textContent: 'Command failed',
-        ),
-      ];
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ChatView(
-              messages: messages,
-              isProcessing: false,
-              followLatest: false,
-              todos: const [],
-              onAnswer: (_, _) {},
-              onSecureInputSubmit: (_, _) {},
-              onSecureInputUseStored: (_, _) {},
-              onSecureInputCancel: (_) {},
+      ),
+    );
+    await tester.pumpAndSettle();
+    Iterable<DateTime> shown() => tester
+        .widgetList<MessageTimestamp>(find.byType(MessageTimestamp))
+        .map((widget) => widget.timestamp);
+    expect(shown(), isEmpty);
+
+    await tester.tap(find.text('Done', findRichText: true));
+    await tester.pump();
+    expect(shown(), [messages[1].timestamp]);
+
+    await tester.tap(find.text('Command failed', findRichText: true));
+    await tester.pump();
+    expect(
+      shown(),
+      unorderedEquals([messages[1].timestamp, messages[2].timestamp]),
+    );
+
+    await tester.tap(find.text('Done', findRichText: true));
+    await tester.pump();
+    expect(shown(), [messages[2].timestamp]);
+  });
+
+  testWidgets('a tap on a button inside a card leaves its time alone', (
+    tester,
+  ) async {
+    var pressed = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TimestampedChatCard(
+            id: 'card',
+            timestamp: DateTime(2026, 9, 22, 13, 42),
+            child: Column(
+              children: [
+                const Text('Card body'),
+                TextButton(
+                  onPressed: () => pressed++,
+                  child: const Text('Act'),
+                ),
+              ],
             ),
           ),
         ),
-      );
-      await tester.pumpAndSettle();
-      final timestamps = tester
-          .widgetList<MessageTimestamp>(find.byType(MessageTimestamp))
-          .map((widget) => widget.timestamp);
-      expect(
-        timestamps,
-        containsAll(messages.map((message) => message.timestamp)),
-      );
-      expect(timestamps, hasLength(3));
-    },
-  );
+      ),
+    );
+    await tester.tap(find.text('Act'));
+    await tester.pump();
+    expect(pressed, 1);
+    expect(find.byType(MessageTimestamp), findsNothing);
+
+    await tester.tap(find.text('Card body'));
+    await tester.pump();
+    expect(find.byType(MessageTimestamp), findsOneWidget);
+  });
 }

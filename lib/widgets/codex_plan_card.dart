@@ -54,6 +54,7 @@ class CodexPlanCard extends StatelessWidget {
         ];
         if (visible.isEmpty) return const SizedBox.shrink();
         return TimestampedChatCard(
+          id: msg.id,
           timestamp: msg.timestamp,
           child: ProgressPanel(
             label: 'Plan',
