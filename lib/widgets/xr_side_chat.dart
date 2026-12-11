@@ -272,8 +272,6 @@ class _SideChatHeader extends StatelessWidget implements PreferredSizeWidget {
     final theme = Theme.of(context);
     final textColor = theme.appBarTheme.foregroundColor;
     final muted = (textColor ?? theme.colorScheme.onSurface).withAlpha(178);
-    void openInApp() => openSessionInAppWindow(provider, serverId, sessionId);
-
     final modeLabel = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -300,18 +298,14 @@ class _SideChatHeader extends StatelessWidget implements PreferredSizeWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: openInApp,
-                    child: Text(
-                      _title(session, header, backend),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: textColor,
-                      ),
+                  Text(
+                    _title(session, header, backend),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: textColor,
                     ),
                   ),
                   Row(
@@ -350,20 +344,14 @@ class _SideChatHeader extends StatelessWidget implements PreferredSizeWidget {
                     controls: [
                       _modelControl(context, provider),
                       _effortControl(context, provider),
-                      HeaderMoreControl(onTap: openInApp),
                     ],
                   ),
                 ],
               ),
             ),
             BoardHeaderButton(projectId: projectId, chatId: sessionId),
-            IconButton(
-              tooltip: 'Open in the app window',
-              icon: const Icon(Icons.open_in_new),
-              onPressed: openInApp,
-            ),
             if (header.lastUsage != null)
-              ContextMeterIndicator(meter: header.meter, onTap: openInApp),
+              ContextMeterIndicator(meter: header.meter),
             ConnectionDot(status: status),
           ],
         ),
@@ -447,28 +435,13 @@ class _SideChatHeader extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
-/// Shows [sessionId] in the app window, opening it there first when the
-/// app window has another chat open.
-void openSessionInAppWindow(
-  ChatProvider provider,
-  String serverId,
-  String sessionId,
-) {
-  if (provider.activeSessionId != sessionId ||
-      provider.activeSessionServerId != serverId) {
-    provider.resumeSession(sessionId, serverId: serverId);
-  }
-  unawaited(openChatInAppWindow());
-}
-
 /// Opens [session] in its own XR chat window. Tells the user when the
 /// window limit is reached.
 Future<void> openXrChatWindow(BuildContext context, Session session) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
-  final opened = await XrController.shared.openChat(
-    serverId: session.serverId,
-    sessionId: session.id,
-    title: session.title.isEmpty ? 'Chat' : session.title,
+  final opened = await openXrSessionWindow(
+    context.read<ChatProvider>(),
+    session,
   );
   if (opened) return;
   messenger?.showSnackBar(

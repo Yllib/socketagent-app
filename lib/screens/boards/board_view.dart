@@ -7,6 +7,7 @@ import '../../config/app_palette.dart';
 import '../../models/project_board.dart';
 import '../../services/board_store.dart';
 import '../../services/chat_provider.dart';
+import '../../services/xr_workspace.dart';
 import '../../widgets/light_backdrop.dart';
 import 'board_actions.dart';
 import 'board_card.dart';
@@ -44,6 +45,10 @@ class BoardScreen extends StatefulWidget {
     String projectId, {
     String? chatId,
   }) {
+    // On Android XR a board opens in a window of its own.
+    if (XrController.shared.available) {
+      return XrController.shared.open(XrWindowKind.board, projectId: projectId);
+    }
     final needsYou = BoardStore.shared.needsYouCount(projectId) > 0;
     return Navigator.of(context).push(
       MaterialPageRoute<void>(

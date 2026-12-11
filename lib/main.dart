@@ -619,7 +619,7 @@ class _AppLauncherState extends State<AppLauncher>
 
   void _navigateToNotificationSession() {
     if (!mounted) return;
-    if (AppPlatform.isWindows) {
+    if (AppPlatform.isWindows || XrController.shared.available) {
       openConversation(context);
       return;
     }

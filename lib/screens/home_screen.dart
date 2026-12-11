@@ -299,9 +299,9 @@ Future<void> openConversation(
     Navigator.of(context).popUntil((route) => route.isFirst);
     return;
   }
-  // From an extra XR window, the chat opens in the app window.
-  if (XrWindowScope.contains(context)) {
-    return openChatInAppWindow(autoStartVoice: autoStartVoice);
+  // On Android XR the app window never shows a chat; it opens in a window.
+  if (XrController.shared.available) {
+    return openOpenChatInXr(context.read<ChatProvider>());
   }
   await Navigator.of(context).push(
     MaterialPageRoute(
@@ -1486,13 +1486,6 @@ class _ChatScreenState extends State<_ChatScreen> {
                               ),
                         chatId: provider.activeSessionId,
                       ),
-                    XrMenuButton(
-                      projectId: provider.activeSessionId == null
-                          ? null
-                          : provider.sessionProjects.projectOf(
-                              provider.activeSessionId!,
-                            ),
-                    ),
                     if (provider.lastUsage != null)
                       ContextMeterIndicator(
                         meter: _contextMeter(provider, provider.lastUsage!),

@@ -10,14 +10,15 @@ import 'package:app/platform/app_platform.dart';
 
 /// What an extra XR window shows.
 enum XrWindowKind {
-  /// Every session with what it is doing; a tap opens it in the app window.
-  status('Sessions', Size(380, 640)),
-
-  /// The active chat's project board.
+  /// A project's board.
   board('Board', Size(720, 640)),
 
-  /// One session's conversation, beside the app window's own chat.
-  chat('Chat', Size(560, 720));
+  /// One session's conversation.
+  chat('Chat', Size(560, 720)),
+
+  /// The app's open chat, for a new session that has no ID yet. It keeps
+  /// that chat once the session starts.
+  newChat('New chat', Size(560, 720));
 
   const XrWindowKind(this.title, this.defaultSize);
 
@@ -29,6 +30,10 @@ enum XrWindowKind {
 
 /// An open extra window. [size] is in logical pixels: the size its
 /// Android window had when the user last resized it.
+///
+/// On Android XR the app window shows the app's main screens (sessions,
+/// tasks, computers, settings) and every chat and board opens in a window
+/// of its own.
 class XrWindow {
   XrWindow({
     required this.kind,
@@ -217,15 +222,18 @@ class XrController extends ChangeNotifier {
     await _channel.invokeMethod<bool>('restore');
   }
 
-  /// Opens [kind] in its own window at its last size.
+  /// Opens [kind] in its own window at its last size, or brings its window
+  /// to the front.
   Future<void> open(XrWindowKind kind, {String? projectId}) async {
-    if (!_available || _minimized) return;
+    if (!_available) return;
+    await restore();
     final existing = _windows.where((w) => w.kind == kind).firstOrNull;
     if (existing != null) {
-      if (projectId == null || existing.projectId == projectId) return;
-      existing.projectId = projectId;
-      notifyListeners();
-      return;
+      if (projectId != null && existing.projectId != projectId) {
+        existing.projectId = projectId;
+        notifyListeners();
+      }
+      return focus(existing);
     }
     if (!await _ensureWorkspace()) return;
     final saved = _remembered[kind];
@@ -246,15 +254,13 @@ class XrController extends ChangeNotifier {
     required String sessionId,
     required String title,
   }) async {
-    if (!_available || _minimized) return false;
+    if (!_available) return false;
+    await restore();
     final existing = _windows
         .where((w) => w.kind == XrWindowKind.chat && w.sessionId == sessionId)
         .firstOrNull;
     if (existing != null) {
-      await _channel.invokeMethod<bool>('focus', {
-        'id': existing.id,
-        'title': existing.windowTitle,
-      });
+      await focus(existing);
       return true;
     }
     if (chatWindowCount >= maxChatWindows) return false;
@@ -273,6 +279,14 @@ class XrController extends ChangeNotifier {
     await _applyLayout();
     return true;
   }
+
+  /// Whether [kind] has a window open.
+  bool isOpen(XrWindowKind kind) => _windows.any((w) => w.kind == kind);
+
+  Future<void> focus(XrWindow window) => _channel.invokeMethod<bool>('focus', {
+    'id': window.id,
+    'title': window.windowTitle,
+  });
 
   /// Opens every window that was open last time.
   Future<void> recall() async {
@@ -296,16 +310,19 @@ class XrController extends ChangeNotifier {
     await _applyLayout();
   }
 
+  // A new chat's window shows whatever the open chat is by then, so it is
+  // not brought back with the saved layout.
   List<XrWindow> _snapshot() => [
     for (final w in _windows)
-      XrWindow(
-        kind: w.kind,
-        size: w.size,
-        projectId: w.projectId,
-        serverId: w.serverId,
-        sessionId: w.sessionId,
-        title: w.title,
-      ),
+      if (w.kind != XrWindowKind.newChat)
+        XrWindow(
+          kind: w.kind,
+          size: w.size,
+          projectId: w.projectId,
+          serverId: w.serverId,
+          sessionId: w.sessionId,
+          title: w.title,
+        ),
   ];
 
   /// Closes every extra window and returns the app to its normal window.

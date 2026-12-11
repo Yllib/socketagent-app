@@ -34,6 +34,7 @@ import '../widgets/light_backdrop.dart';
 import '../widgets/second_ticker.dart';
 import '../widgets/fleeting_time_left.dart';
 import '../widgets/app_bottom_sheet.dart';
+import '../services/xr_workspace.dart';
 import '../widgets/xr_host.dart';
 import '../widgets/xr_side_chat.dart';
 import '../services/board_store.dart';
@@ -434,8 +435,8 @@ class _SessionsTabState extends State<SessionsTab> {
       await openConversation(context);
       return;
     }
-    // In an extra XR window, a session opens in a chat window of its own.
-    if (sessionId != null && !sdkSession && XrWindowScope.contains(context)) {
+    // On Android XR a session opens in a window of its own.
+    if (sessionId != null && !sdkSession && XrController.shared.available) {
       final session = provider.sessions
           .where(
             (s) =>
@@ -2671,6 +2672,7 @@ class _SessionsTabState extends State<SessionsTab> {
                     ),
                   ]
                 : [
+                    const XrMenuButton(),
                     if (widget.sidebar)
                       IconButton(
                         icon: const Icon(Icons.add),

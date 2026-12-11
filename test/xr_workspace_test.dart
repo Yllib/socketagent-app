@@ -24,10 +24,10 @@ Session _session(
 void main() {
   test('windows sit in a row to the right of the app window', () {
     final layout = xrCanvasLayout(const Size(800, 600), [
-      XrWindow(kind: XrWindowKind.status, size: const Size(380, 640)),
+      XrWindow(kind: XrWindowKind.newChat, size: const Size(380, 640)),
       XrWindow(kind: XrWindowKind.board, size: const Size(700, 500)),
     ]);
-    expect(layout.rects['status'], const Rect.fromLTWH(800, 0, 380, 640));
+    expect(layout.rects['newChat'], const Rect.fromLTWH(800, 0, 380, 640));
     expect(layout.rects['board'], const Rect.fromLTWH(1180, 0, 700, 500));
     expect(layout.canvas, const Size(1880, 640));
   });

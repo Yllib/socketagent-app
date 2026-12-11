@@ -6,14 +6,12 @@ import 'package:provider/provider.dart';
 import '../models/message.dart';
 import '../screens/boards/board_view.dart';
 import '../screens/home_screen.dart';
-import '../screens/sessions_screen.dart';
 import '../services/chat_provider.dart';
 import '../services/xr_workspace.dart';
 import 'session_window.dart';
 import 'xr_side_chat.dart';
 
-/// The app's root navigator, so XR windows outside it can open a chat in
-/// the app window.
+/// The app's root navigator.
 final appNavigatorKey = GlobalKey<NavigatorState>();
 
 final _appKey = GlobalKey(debugLabel: 'xr-app');
@@ -83,19 +81,6 @@ class XrHost extends StatelessWidget {
   }
 }
 
-/// Marks a subtree as inside an extra XR window. Opening a session from
-/// it opens a chat window of its own, and anything else that opens a chat
-/// goes to the app window ([openConversation] checks it).
-class XrWindowScope extends InheritedWidget {
-  const XrWindowScope({super.key, required super.child});
-
-  static bool contains(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<XrWindowScope>() != null;
-
-  @override
-  bool updateShouldNotify(XrWindowScope oldWidget) => false;
-}
-
 /// An extra window's content, in its own navigator so pages and dialogs it
 /// opens stay inside it. The system's window frame carries the title and
 /// close button.
@@ -108,8 +93,7 @@ class _XrWindowFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final projectId = window.projectId;
     final Widget page = switch (window.kind) {
-      // The regular session list, in the desktop sidebar's form.
-      XrWindowKind.status => const SessionsTab(sidebar: true),
+      XrWindowKind.newChat => const HomeScreen(),
       XrWindowKind.board when projectId != null => BoardScreen(
         projectId: projectId,
         chatId: context.read<ChatProvider>().activeSessionId,
@@ -127,23 +111,21 @@ class _XrWindowFrame extends StatelessWidget {
         sessionId: window.sessionId!,
       ),
     };
-    return XrWindowScope(
-      child: Material(
-        color: Colors.black,
-        child: Column(
-          children: [
-            // A chat draws the app window's chat header itself.
-            if (window.kind != XrWindowKind.chat)
-              _XrWindowHeader(title: window.windowTitle),
-            Expanded(
-              child: Navigator(
-                key: ValueKey('${window.id}:$projectId'),
-                onGenerateRoute: (_) =>
-                    MaterialPageRoute<void>(builder: (_) => page),
-              ),
+    return Material(
+      color: Colors.black,
+      child: Column(
+        children: [
+          // A chat draws its own header.
+          if (window.kind == XrWindowKind.board)
+            _XrWindowHeader(title: window.windowTitle),
+          Expanded(
+            child: Navigator(
+              key: ValueKey('${window.id}:$projectId'),
+              onGenerateRoute: (_) =>
+                  MaterialPageRoute<void>(builder: (_) => page),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -178,7 +160,7 @@ class _XrWindowHeader extends StatelessWidget {
 
 /// The minimized app: up to [XrController.stripRows] sessions with what
 /// each is doing, running ones first, under a header that restores the app.
-/// Tapping a session restores the app on it.
+/// Tapping a session restores the app and opens the session's window.
 class XrStatusStrip extends StatefulWidget {
   const XrStatusStrip({super.key});
 
@@ -264,7 +246,7 @@ class _XrStatusStripState extends State<XrStatusStrip> {
             (provider.activeSessionServerId ?? session.serverId);
     return InkWell(
       key: Key('xr-session-${session.id}'),
-      onTap: () => openXrSession(provider, session),
+      onTap: () => openXrSessionWindow(provider, session),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14),
         child: Row(
@@ -330,41 +312,50 @@ String xrSessionLine(Session session, DateTime now) {
   return 'Working ${minutes ~/ 60}h ${minutes % 60}m';
 }
 
-/// Opens [session] in the app window, restoring the app when minimized.
-Future<void> openXrSession(ChatProvider provider, Session session) async {
-  final sameServer =
-      provider.activeSessionServerId == null ||
-      provider.activeSessionServerId == session.serverId;
-  if (session.id != provider.activeSessionId || !sameServer) {
-    provider.resumeSession(session.id, serverId: session.serverId);
+/// Opens [session] in a window of its own, or brings its window to the
+/// front. When it is the app's open chat and the new chat window shows it,
+/// that window comes forward instead, so a session never has two windows.
+/// False when [XrController.maxChatWindows] chats are already open.
+Future<bool> openXrSessionWindow(ChatProvider provider, Session session) {
+  final xr = XrController.shared;
+  if (session.id == provider.activeSessionId &&
+      session.serverId ==
+          (provider.activeSessionServerId ?? session.serverId) &&
+      xr.isOpen(XrWindowKind.newChat)) {
+    return xr.open(XrWindowKind.newChat).then((_) => true);
   }
-  await openChatInAppWindow();
-}
-
-/// Shows the active chat in the app window, from anywhere: the status strip
-/// or an extra window.
-Future<void> openChatInAppWindow({bool autoStartVoice = false}) async {
-  await XrController.shared.restore();
-  final navigator = appNavigatorKey.currentState;
-  if (navigator == null) return;
-  navigator.popUntil((route) => route.isFirst);
-  unawaited(
-    navigator.push(
-      MaterialPageRoute<void>(
-        builder: (_) => HomeScreen(autoStartVoice: autoStartVoice),
-      ),
-    ),
+  return xr.openChat(
+    serverId: session.serverId,
+    sessionId: session.id,
+    title: session.title.isEmpty ? 'Chat' : session.title,
   );
 }
 
-/// The chat header's XR menu: minimize to the status strip, open the
-/// sessions or board window, bring back the saved layout, close windows.
-/// Shows only on Android XR.
-class XrMenuButton extends StatelessWidget {
-  const XrMenuButton({super.key, required this.projectId});
+/// Shows the app's open chat on Android XR, where the app window never
+/// shows a chat: in the new chat window when it is open or the chat has no
+/// session ID yet, else in its session's window.
+Future<void> openOpenChatInXr(ChatProvider provider) async {
+  final xr = XrController.shared;
+  final id = provider.activeSessionId;
+  final serverId = provider.activeSessionServerId;
+  final session = id == null || id.isEmpty
+      ? null
+      : provider.sessions
+            .where(
+              (s) => s.id == id && (serverId == null || s.serverId == serverId),
+            )
+            .firstOrNull;
+  if (session == null || xr.isOpen(XrWindowKind.newChat)) {
+    return xr.open(XrWindowKind.newChat);
+  }
+  await openXrSessionWindow(provider, session);
+}
 
-  /// The active chat's project, for the board window.
-  final String? projectId;
+/// The XR menu in the session list and chat headers: minimize to the status
+/// strip, bring back the saved layout, close windows. Shows only on
+/// Android XR.
+class XrMenuButton extends StatelessWidget {
+  const XrMenuButton({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -383,10 +374,6 @@ class XrMenuButton extends StatelessWidget {
             switch (value) {
               case 'minimize':
                 unawaited(xr.minimize(provider.sessions.length));
-              case 'status':
-                unawaited(xr.open(XrWindowKind.status));
-              case 'board':
-                unawaited(xr.open(XrWindowKind.board, projectId: projectId));
               case 'recall':
                 unawaited(xr.recall());
               case 'close':
@@ -399,12 +386,6 @@ class XrMenuButton extends StatelessWidget {
                 value: 'minimize',
                 child: Text('Minimize to status'),
               ),
-            const PopupMenuItem(
-              value: 'status',
-              child: Text('Sessions window'),
-            ),
-            if (projectId != null)
-              const PopupMenuItem(value: 'board', child: Text('Board window')),
             if (xr.canRecall)
               const PopupMenuItem(value: 'recall', child: Text('Saved layout')),
             if (xr.workspaceOpen)
