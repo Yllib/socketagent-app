@@ -351,9 +351,8 @@ Future<void> openOpenChatInXr(ChatProvider provider) async {
   await openXrSessionWindow(provider, session);
 }
 
-/// The XR menu in the session list and chat headers: minimize to the status
-/// strip, bring back the saved layout, close windows. Shows only on
-/// Android XR.
+/// The XR menu in the session list header: minimize to the status strip
+/// or close every window. Shows only on Android XR.
 class XrMenuButton extends StatelessWidget {
   const XrMenuButton({super.key});
 
@@ -374,8 +373,6 @@ class XrMenuButton extends StatelessWidget {
             switch (value) {
               case 'minimize':
                 unawaited(xr.minimize(provider.sessions.length));
-              case 'recall':
-                unawaited(xr.recall());
               case 'close':
                 unawaited(xr.closeAll());
             }
@@ -386,8 +383,6 @@ class XrMenuButton extends StatelessWidget {
                 value: 'minimize',
                 child: Text('Minimize to status'),
               ),
-            if (xr.canRecall)
-              const PopupMenuItem(value: 'recall', child: Text('Saved layout')),
             if (xr.workspaceOpen)
               const PopupMenuItem(value: 'close', child: Text('Close windows')),
           ],

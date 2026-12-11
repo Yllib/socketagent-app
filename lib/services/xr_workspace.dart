@@ -65,9 +65,6 @@ class XrWindow {
     'width': size.width,
     'height': size.height,
     'projectId': ?projectId,
-    'serverId': ?serverId,
-    'sessionId': ?sessionId,
-    'title': ?title,
   };
 
   static XrWindow? fromJson(Object? json) {
@@ -76,21 +73,12 @@ class XrWindow {
     final width = json['width'];
     final height = json['height'];
     if (kind == null || width is! num || height is! num) return null;
-    String? text(String key) =>
-        json[key] is String ? json[key] as String : null;
-    final window = XrWindow(
+    final projectId = json['projectId'];
+    return XrWindow(
       kind: kind,
       size: Size(width.toDouble(), height.toDouble()),
-      projectId: text('projectId'),
-      serverId: text('serverId'),
-      sessionId: text('sessionId'),
-      title: text('title'),
+      projectId: projectId is String ? projectId : null,
     );
-    if (kind == XrWindowKind.chat &&
-        (window.serverId == null || window.sessionId == null)) {
-      return null;
-    }
-    return window;
   }
 }
 
@@ -164,9 +152,9 @@ class XrController extends ChangeNotifier {
   Size? _main;
   final List<XrWindow> _windows = [];
 
-  /// Each kind's last size, and which windows were open, kept across runs.
+  /// Each kind's last size, and the board's last project, kept across runs
+  /// so a new window opens at the size the user last gave that kind.
   final Map<XrWindowKind, XrWindow> _remembered = {};
-  List<XrWindow> _lastOpen = [];
 
   bool get available => _available;
   bool get minimized => _minimized;
@@ -175,10 +163,6 @@ class XrController extends ChangeNotifier {
   Size? get mainSize => _main;
   bool get workspaceOpen => _main != null;
   List<XrWindow> get windows => List.unmodifiable(_windows);
-
-  /// Whether a saved layout has windows that are not open now.
-  bool get canRecall =>
-      _lastOpen.any((saved) => !_windows.any((w) => w.id == saved.id));
 
   int get chatWindowCount =>
       _windows.where((w) => w.kind == XrWindowKind.chat).length;
@@ -288,45 +272,13 @@ class XrController extends ChangeNotifier {
     'title': window.windowTitle,
   });
 
-  /// Opens every window that was open last time.
-  Future<void> recall() async {
-    for (final saved in _lastOpen.toList()) {
-      if (saved.kind == XrWindowKind.chat) {
-        await openChat(
-          serverId: saved.serverId!,
-          sessionId: saved.sessionId!,
-          title: saved.windowTitle,
-        );
-      } else {
-        await open(saved.kind);
-      }
-    }
-  }
-
   Future<void> close(XrWindow window) async {
     _windows.removeWhere((w) => w.id == window.id);
     if (_windows.isEmpty) return closeAll();
-    _lastOpen = _snapshot();
     await _applyLayout();
   }
 
-  // A new chat's window shows whatever the open chat is by then, so it is
-  // not brought back with the saved layout.
-  List<XrWindow> _snapshot() => [
-    for (final w in _windows)
-      if (w.kind != XrWindowKind.newChat)
-        XrWindow(
-          kind: w.kind,
-          size: w.size,
-          projectId: w.projectId,
-          serverId: w.serverId,
-          sessionId: w.sessionId,
-          title: w.title,
-        ),
-  ];
-
   /// Closes every extra window and returns the app to its normal window.
-  /// The layout stays saved for [recall].
   Future<void> closeAll() async {
     if (!workspaceOpen) return;
     _windows.clear();
@@ -412,7 +364,6 @@ class XrController extends ChangeNotifier {
         projectId: window.projectId,
       );
     }
-    if (_windows.isNotEmpty) _lastOpen = _snapshot();
     unawaited(_save());
   }
 
@@ -422,7 +373,6 @@ class XrController extends ChangeNotifier {
       _prefsKey,
       jsonEncode({
         'windows': [for (final w in _remembered.values) w.toJson()],
-        'open': [for (final w in _lastOpen) w.toJson()],
       }),
     );
   }
@@ -444,18 +394,6 @@ class XrController extends ChangeNotifier {
         final window = XrWindow.fromJson(item);
         if (window != null) _remembered[window.kind] = window;
       }
-    }
-    final open = json['open'];
-    if (open is List) {
-      final byName = XrWindowKind.values.asNameMap();
-      _lastOpen = [
-        for (final item in open)
-          // Before chat windows, the list held kind names.
-          if (item is String && byName[item] != null)
-            XrWindow(kind: byName[item]!, size: byName[item]!.defaultSize)
-          else if (XrWindow.fromJson(item) case final XrWindow window)
-            window,
-      ];
     }
   }
 }

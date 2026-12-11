@@ -50,25 +50,6 @@ void main() {
     expect(layout.canvas, const Size(1800, 1400));
   });
 
-  test('a saved chat window keeps its session', () {
-    final window = XrWindow(
-      kind: XrWindowKind.chat,
-      size: const Size(500, 700),
-      serverId: 's1',
-      sessionId: 'abc',
-      title: 'Fix the build',
-    );
-    final back = XrWindow.fromJson(window.toJson())!;
-    expect(back.id, 'chat-abc');
-    expect(back.serverId, 's1');
-    expect(back.windowTitle, 'Fix the build');
-    // A chat without a session cannot be reopened.
-    expect(
-      XrWindow.fromJson({'kind': 'chat', 'width': 1, 'height': 1}),
-      isNull,
-    );
-  });
-
   test('a saved window keeps its size and board', () {
     final window = XrWindow(
       kind: XrWindowKind.board,
