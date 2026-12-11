@@ -18,6 +18,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import '../services/desktop_workspace_controller.dart';
 import '../widgets/desktop_split_view.dart';
 import '../widgets/adaptive_action_sheet.dart';
+import '../widgets/account_usage_loader.dart';
 import '../widgets/claude_account_usage.dart';
 import '../widgets/gemini_account_usage.dart';
 import '../widgets/context_window_breakdown.dart';
@@ -2464,51 +2465,8 @@ class _ChatScreenState extends State<_ChatScreen> {
     final provider = context.read<ChatProvider>();
     final accountSessionId = provider.activeSessionId;
     final accountServerId = provider.connMgr.activeServerId;
-    Map<String, dynamic>? codexStatus = provider.codexStatus;
-    if (provider.activeSessionBackend == 'codex') {
-      final navigator = Navigator.of(context, rootNavigator: true);
-      var loadingOpen = true;
-      unawaited(
-        showDialog<void>(
-          context: context,
-          barrierDismissible: false,
-          builder: (dlgCtx) => AlertDialog(
-            content: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                const SizedBox(width: 14),
-                Flexible(
-                  child: Text(
-                    'Loading Codex status...',
-                    style: TextStyle(
-                      color: Theme.of(dlgCtx).colorScheme.onSurface,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ).whenComplete(() => loadingOpen = false),
-      );
-      codexStatus = await provider.requestCodexStatus() ?? codexStatus;
-      if (!mounted) return;
-      if (loadingOpen) {
-        navigator.pop();
-      }
-    }
-    // Started before the dialog so the panel fills in without blocking the
-    // tap; a FutureBuilder below renders it when it lands.
-    final claudeUsageFuture = provider.activeSessionIsClaude
-        ? provider.requestClaudeUsage()
-        : null;
-    final geminiUsageFuture = provider.activeSessionBackend == 'gemini'
-        ? provider.requestGeminiUsage()
-        : null;
+    final codexStatus = provider.codexStatus;
+    final backend = provider.activeSessionBackend;
     final ctx = provider.contextUsage;
     final inputTokens = (usage['inputTokens'] as num?)?.toInt() ?? 0;
     final outputTokens = (usage['outputTokens'] as num?)?.toInt() ?? 0;
@@ -2697,46 +2655,36 @@ class _ChatScreenState extends State<_ChatScreen> {
 
                 ..._accountRows(ctx?['account'], theme),
 
-                if (claudeUsageFuture != null)
-                  FutureBuilder<Map<String, dynamic>?>(
-                    future: claudeUsageFuture,
-                    builder: (_, snap) => snap.data == null
-                        ? const SizedBox.shrink()
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Divider(height: 20),
-                              ClaudeAccountUsage(usage: snap.data!),
-                            ],
-                          ),
+                // Each loader starts its request when the dialog opens and
+                // keeps retrying until the reading lands.
+                if (provider.activeSessionIsClaude)
+                  AccountUsageLoader(
+                    load: provider.requestClaudeUsage,
+                    builder: (usage) => ClaudeAccountUsage(usage: usage),
                   ),
 
-                if (geminiUsageFuture != null)
-                  FutureBuilder<Map<String, dynamic>?>(
-                    future: geminiUsageFuture,
-                    builder: (_, snap) => snap.data == null
-                        ? const SizedBox.shrink()
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Divider(height: 20),
-                              GeminiAccountUsage(usage: snap.data!),
-                            ],
-                          ),
+                if (backend == 'gemini')
+                  AccountUsageLoader(
+                    load: provider.requestGeminiUsage,
+                    builder: (usage) => GeminiAccountUsage(usage: usage),
                   ),
 
-                if (codexStatus != null) ...[
+                if (backend == 'codex')
+                  AccountUsageLoader(
+                    load: provider.requestCodexStatus,
+                    initial: codexStatus,
+                    builder: (status) => CodexAccountUsage(
+                      status: status,
+                      consumeReset: (attemptId) => provider.consumeCodexReset(
+                        attemptId,
+                        sessionId: accountSessionId,
+                        serverId: accountServerId,
+                      ),
+                    ),
+                  )
+                else if (codexStatus != null) ...[
                   const Divider(height: 12),
-                  CodexAccountUsage(
-                    status: codexStatus,
-                    consumeReset: provider.activeSessionBackend == 'codex'
-                        ? (attemptId) => provider.consumeCodexReset(
-                            attemptId,
-                            sessionId: accountSessionId,
-                            serverId: accountServerId,
-                          )
-                        : null,
-                  ),
+                  CodexAccountUsage(status: codexStatus),
                 ],
 
                 // Metadata

@@ -18676,49 +18676,43 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   ///
   /// Null when the session is not Claude, the server is older, or the account
   /// has no plan limits (API key, Bedrock, Vertex).
+  ///
+  /// Throws [TimeoutException] when the server doesn't answer within 6 s, so
+  /// the caller can tell a lost reply from an account with no limits.
   Future<Map<String, dynamic>?> requestClaudeUsage() {
     _pendingClaudeUsage?.complete(null);
     final completer = Completer<Map<String, dynamic>?>();
     _pendingClaudeUsage = completer;
     _send({'type': 'get_claude_usage'});
-    return completer.future.timeout(
-      const Duration(seconds: 6),
-      onTimeout: () {
-        if (_pendingClaudeUsage == completer) _pendingClaudeUsage = null;
-        return null;
-      },
-    );
+    return completer.future.timeout(_accountReadTimeout).whenComplete(() {
+      if (_pendingClaudeUsage == completer) _pendingClaudeUsage = null;
+    });
   }
 
+  static const _accountReadTimeout = Duration(seconds: 6);
+
   /// The Gemini / Antigravity account's quota windows, fetched on demand.
+  /// Throws [TimeoutException] like [requestClaudeUsage].
   Future<Map<String, dynamic>?> requestGeminiUsage() {
     _pendingGeminiUsage?.complete(null);
     final completer = Completer<Map<String, dynamic>?>();
     _pendingGeminiUsage = completer;
     _send({'type': 'get_gemini_usage'});
-    return completer.future.timeout(
-      const Duration(seconds: 6),
-      onTimeout: () {
-        if (_pendingGeminiUsage == completer) _pendingGeminiUsage = null;
-        return null;
-      },
-    );
+    return completer.future.timeout(_accountReadTimeout).whenComplete(() {
+      if (_pendingGeminiUsage == completer) _pendingGeminiUsage = null;
+    });
   }
 
+  /// The Codex account's status and rate limits. Throws [TimeoutException]
+  /// like [requestClaudeUsage].
   Future<Map<String, dynamic>?> requestCodexStatus() {
     _pendingCodexStatus?.complete(null);
     final completer = Completer<Map<String, dynamic>?>();
     _pendingCodexStatus = completer;
     _send({'type': 'get_codex_status'});
-    return completer.future.timeout(
-      const Duration(seconds: 6),
-      onTimeout: () {
-        if (_pendingCodexStatus == completer) {
-          _pendingCodexStatus = null;
-        }
-        return null;
-      },
-    );
+    return completer.future.timeout(_accountReadTimeout).whenComplete(() {
+      if (_pendingCodexStatus == completer) _pendingCodexStatus = null;
+    });
   }
 
   void setCodexCollaborationMode(String mode) {
