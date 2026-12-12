@@ -72,4 +72,18 @@ void main() {
     expect(tabs.tabs, [b, c, a]);
     expect(tabs.selectedTab, a);
   });
+
+  test('a docked window opens as the selected tab at its drop spot', () {
+    final tabs = DesktopTabs()
+      ..open(a)
+      ..open(b);
+    expect(tabs.tabs, [a, b]);
+    tabs.insert(c, 1);
+    expect(tabs.tabs, [a, c, b]);
+    expect(tabs.selectedTab, c);
+    // Dropping one already open moves it there.
+    tabs.insert(a, 3);
+    expect(tabs.tabs, [c, b, a]);
+    expect(tabs.selectedTab, a);
+  });
 }

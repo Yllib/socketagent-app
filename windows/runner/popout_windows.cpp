@@ -58,7 +58,9 @@ HWND ViewWindow(FlutterDesktopViewControllerRef controller) {
 
 }  // namespace
 
-PopoutWindows::PopoutWindows(flutter::BinaryMessenger* messenger) {
+PopoutWindows::PopoutWindows(flutter::BinaryMessenger* messenger,
+                             HWND main_view)
+    : main_view_(main_view) {
   WNDCLASS window_class{};
   window_class.hCursor = LoadCursor(nullptr, IDC_ARROW);
   window_class.lpszClassName = kClassName;
@@ -163,7 +165,47 @@ std::optional<int64_t> PopoutWindows::Open(const flutter::EncodableMap& args) {
   ShowWindow(window, SW_SHOWNORMAL);
   SetForegroundWindow(window);
   SetFocus(view);
+  auto drag = args.find(flutter::EncodableValue("drag"));
+  if (drag != args.end() && std::get_if<bool>(&drag->second) &&
+      std::get<bool>(drag->second)) {
+    StartDrag(window);
+  }
   return view_id;
+}
+
+// Hands the held mouse button from the main window's tab strip to the new
+// window's title bar. The main view gets a button-up first, so Flutter there
+// does not keep a pointer pressed, then Windows runs its usual move loop on
+// the new window for as long as the button stays down.
+void PopoutWindows::StartDrag(HWND window) {
+  POINT cursor;
+  GetCursorPos(&cursor);
+  POINT client = cursor;
+  ScreenToClient(main_view_, &client);
+  SendMessage(main_view_, WM_LBUTTONUP, 0, MAKELPARAM(client.x, client.y));
+  ReleaseCapture();
+  PostMessage(window, WM_NCLBUTTONDOWN, HTCAPTION,
+              MAKELPARAM(cursor.x, cursor.y));
+}
+
+// Tells Dart where the cursor is over the main view while a window is
+// dragged. Nothing is sent while the main window is hidden or minimized.
+void PopoutWindows::SendDrag(const char* method, int64_t view_id) {
+  HWND main_window = GetAncestor(main_view_, GA_ROOT);
+  if (!IsWindowVisible(main_window) || IsIconic(main_window)) return;
+  POINT cursor;
+  GetCursorPos(&cursor);
+  ScreenToClient(main_view_, &cursor);
+  const double scale = GetDpiForWindow(main_view_) / 96.0;
+  channel_->InvokeMethod(
+      method,
+      std::make_unique<flutter::EncodableValue>(flutter::EncodableMap{
+          {flutter::EncodableValue("viewId"), flutter::EncodableValue(view_id)},
+          {flutter::EncodableValue("x"),
+           flutter::EncodableValue(cursor.x / scale)},
+          {flutter::EncodableValue("y"),
+           flutter::EncodableValue(cursor.y / scale)},
+      }));
 }
 
 void PopoutWindows::Close(int64_t view_id) {
@@ -221,6 +263,12 @@ LRESULT PopoutWindows::Handle(Popout& popout, UINT message, WPARAM wparam,
                    SWP_NOZORDER | SWP_NOACTIVATE);
       return 0;
     }
+    case WM_MOVING:
+      SendDrag("dragMove", popout.view_id);
+      break;
+    case WM_EXITSIZEMOVE:
+      SendDrag("dragEnd", popout.view_id);
+      break;
     case WM_CLOSE:
       // Dart removes the window's View first, then calls close.
       channel_->InvokeMethod(

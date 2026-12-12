@@ -119,6 +119,20 @@ class DesktopTabs extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Opens [tab] at [index] in [tabs] and selects it, or moves it there
+  /// when it is already open.
+  void insert(DesktopTab tab, int index) {
+    final at = index.clamp(0, _tabs.length);
+    final from = _tabs.indexOf(tab);
+    if (from >= 0) {
+      reorder(from, from < at ? at - 1 : at);
+    } else {
+      _tabs.insert(at, tab);
+    }
+    _selected = _tabs.indexOf(tab) + 1;
+    notifyListeners();
+  }
+
   /// Moves the tab at [from] to [to], both indexes into [tabs].
   void reorder(int from, int to) {
     if (from == to) return;

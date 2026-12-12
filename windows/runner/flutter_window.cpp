@@ -30,7 +30,8 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->view()->GetNativeWindow(),
       flutter_controller_->engine()->messenger());
   popout_windows_ = std::make_unique<PopoutWindows>(
-      flutter_controller_->engine()->messenger());
+      flutter_controller_->engine()->messenger(),
+      flutter_controller_->view()->GetNativeWindow());
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     desktop_shell_->ShowInitial();
   });

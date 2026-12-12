@@ -2,7 +2,19 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'desktop_window_service.dart';
 import 'desktop_workspace_controller.dart';
+
+/// Where a window dragged over the main window can dock as a tab: the tab
+/// strip, which registers itself here while it is on screen.
+abstract interface class DesktopDockTarget {
+  /// The tab index a window dropped at [point] would take, in the main
+  /// view's logical pixels, or null when [point] is not over the strip.
+  int? indexAt(Offset point);
+
+  /// Opens [tab] as a tab at [index] and selects it.
+  void dock(DesktopTab tab, int index);
+}
 
 /// Chats moved out of the desktop tab strip into their own Windows windows.
 ///
@@ -15,6 +27,13 @@ class DesktopPopouts extends ChangeNotifier {
 
   final Map<int, DesktopTab> _windows = {};
   bool _listening = false;
+
+  /// The tab strip, while it is on screen.
+  DesktopDockTarget? dockTarget;
+
+  /// The tab index a window dragged right now would dock at, or null when
+  /// it is not over the tab strip. The strip marks that spot.
+  final dockHover = ValueNotifier<int?>(null);
 
   /// Open windows by engine view ID.
   Map<int, DesktopTab> get windows => Map.unmodifiable(_windows);
@@ -29,9 +48,14 @@ class DesktopPopouts extends ChangeNotifier {
   bool contains(DesktopTab tab) => viewOf(tab) != null;
 
   /// Opens [tab] in a new window under the cursor, or brings its window to
-  /// the front when it already has one. Returns false when Windows or the
-  /// engine refused, so the caller can keep the chat where it was.
-  Future<bool> open(DesktopTab tab, {required String title}) async {
+  /// the front when it already has one. With [drag], the window follows the
+  /// cursor until the mouse button is let go. Returns false when Windows or
+  /// the engine refused, so the caller can keep the chat where it was.
+  Future<bool> open(
+    DesktopTab tab, {
+    required String title,
+    bool drag = false,
+  }) async {
     if (!_listening) {
       _listening = true;
       _channel.setMethodCallHandler(_onCall);
@@ -49,6 +73,7 @@ class DesktopPopouts extends ChangeNotifier {
         'title': title,
         'width': 900,
         'height': 760,
+        'drag': drag,
       });
       if (viewId == null) return false;
       _windows[viewId] = tab;
@@ -75,11 +100,42 @@ class DesktopPopouts extends ChangeNotifier {
       .invokeMethod<void>('setTitle', {'viewId': viewId, 'title': title});
 
   Future<void> _onCall(MethodCall call) async {
-    if (call.method != 'closeRequested') return;
     final arguments = call.arguments;
     if (arguments is! Map) return;
     final viewId = arguments['viewId'];
-    if (viewId is int) await close(viewId);
+    if (viewId is! int) return;
+    final x = arguments['x'];
+    final y = arguments['y'];
+    final point = x is num && y is num
+        ? Offset(x.toDouble(), y.toDouble())
+        : null;
+    switch (call.method) {
+      case 'closeRequested':
+        await close(viewId);
+      case 'dragMove':
+        dockHover.value = point == null ? null : dockTarget?.indexAt(point);
+      case 'dragEnd':
+        dockHover.value = null;
+        await _dockIfOverStrip(viewId, point);
+    }
+  }
+
+  /// Puts a window let go over the tab strip back as a tab there.
+  Future<void> _dockIfOverStrip(int viewId, Offset? point) async {
+    final target = dockTarget;
+    final tab = _windows[viewId];
+    if (point == null || target == null || tab == null) return;
+    final index = target.indexAt(point);
+    if (index == null) return;
+    await close(viewId);
+    target.dock(tab, index);
+    await DesktopWindowService.instance.show();
+  }
+
+  @override
+  void dispose() {
+    dockHover.dispose();
+    super.dispose();
   }
 }
 

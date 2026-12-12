@@ -16,13 +16,19 @@
 // widget tree and shares every provider and connection with the main window.
 //
 // Channel "socketagent/popout":
-//   open {engineId, width, height, x?, y?, title} -> viewId
+//   open {engineId, width, height, x?, y?, title, drag?} -> viewId
 //   close {viewId}, setTitle {viewId, title}, activate {viewId}
 // It calls Dart with closeRequested {viewId} when the user closes a window,
 // and Dart answers with close once its View for that id is gone.
+//
+// With drag, the new window follows the cursor until the mouse button is
+// let go, the way a tab torn out of a browser does. While any window is
+// dragged by its title bar, Dart gets dragMove and then dragEnd
+// {viewId, x, y} with the cursor in the main view's logical pixels, so it
+// can dock the window back into the tab strip.
 class PopoutWindows {
  public:
-  explicit PopoutWindows(flutter::BinaryMessenger* messenger);
+  PopoutWindows(flutter::BinaryMessenger* messenger, HWND main_view);
   ~PopoutWindows();
 
  private:
@@ -37,10 +43,13 @@ class PopoutWindows {
   LRESULT Handle(Popout& popout, UINT message, WPARAM wparam, LPARAM lparam);
   std::optional<int64_t> Open(const flutter::EncodableMap& args);
   void Close(int64_t view_id);
+  void StartDrag(HWND window);
+  void SendDrag(const char* method, int64_t view_id);
   Popout* Find(HWND window);
 
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
   std::map<int64_t, Popout> popouts_;
+  HWND main_view_;
 };
 
 #endif  // RUNNER_POPOUT_WINDOWS_H_

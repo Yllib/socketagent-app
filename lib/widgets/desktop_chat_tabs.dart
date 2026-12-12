@@ -35,8 +35,13 @@ class DesktopChatTabs extends StatefulWidget {
   State<DesktopChatTabs> createState() => _DesktopChatTabsState();
 }
 
-class _DesktopChatTabsState extends State<DesktopChatTabs> {
+class _DesktopChatTabsState extends State<DesktopChatTabs>
+    implements DesktopDockTarget {
+  /// How far down from the pane's top a window dropped docks as a tab.
+  static const _dockBand = 40.0;
+
   late final ChatProvider _provider;
+  final _stripKey = GlobalKey<_TabStripState>();
   DesktopTab? _main;
 
   @override
@@ -45,13 +50,33 @@ class _DesktopChatTabsState extends State<DesktopChatTabs> {
     _provider = context.read<ChatProvider>();
     _main = _openChat();
     _provider.addListener(_onProviderChanged);
+    widget.popouts.dockTarget = this;
   }
 
   @override
   void dispose() {
     _provider.removeListener(_onProviderChanged);
+    if (identical(widget.popouts.dockTarget, this)) {
+      widget.popouts.dockTarget = null;
+    }
     super.dispose();
   }
+
+  @override
+  int? indexAt(Offset point) {
+    final box = context.findRenderObject();
+    if (!mounted || !widget.visible || box is! RenderBox || !box.attached) {
+      return null;
+    }
+    final band =
+        box.localToGlobal(Offset.zero) & Size(box.size.width, _dockBand);
+    if (!band.contains(point)) return null;
+    return _stripKey.currentState?.insertIndexAt(point.dx) ??
+        widget.tabs.tabs.length;
+  }
+
+  @override
+  void dock(DesktopTab tab, int index) => widget.tabs.insert(tab, index);
 
   DesktopTab? _openChat() {
     final id = _provider.activeSessionId;
@@ -79,17 +104,21 @@ class _DesktopChatTabsState extends State<DesktopChatTabs> {
   Widget build(BuildContext context) {
     final tabs = widget.tabs;
     return ListenableBuilder(
-      listenable: tabs,
+      listenable: Listenable.merge([tabs, widget.popouts.dockHover]),
       builder: (context, _) {
         final selected = tabs.selectedTab;
+        // The strip also shows while a window hovers to dock, so the spot
+        // it will take is visible.
+        final showStrip =
+            !tabs.isEmpty || widget.popouts.dockHover.value != null;
         return Column(
           children: [
             // Always in the tree, so the chats below keep their state when
             // the strip appears or goes away.
-            if (tabs.isEmpty)
-              const SizedBox.shrink()
+            if (showStrip)
+              _TabStrip(key: _stripKey, tabs: tabs, popouts: widget.popouts)
             else
-              _TabStrip(tabs: tabs, popouts: widget.popouts),
+              const SizedBox.shrink(),
             Expanded(
               child: IndexedStack(
                 index: tabs.selected,
@@ -121,23 +150,90 @@ class _DesktopChatTabsState extends State<DesktopChatTabs> {
   }
 }
 
-class _TabStrip extends StatelessWidget {
-  const _TabStrip({required this.tabs, required this.popouts});
+/// The tab strip. A tab dragged sideways moves along the strip, and one
+/// pulled up or down out of it moves into a window of its own that follows
+/// the cursor. A window dragged back over the strip marks where it will
+/// dock.
+class _TabStrip extends StatefulWidget {
+  const _TabStrip({super.key, required this.tabs, required this.popouts});
 
   final DesktopTabs tabs;
   final DesktopPopouts popouts;
 
+  @override
+  State<_TabStrip> createState() => _TabStripState();
+}
+
+class _TabStripState extends State<_TabStrip> {
+  /// How far past the strip's top or bottom edge a dragged tab tears out.
+  static const _tearDistance = 30.0;
+
+  final Map<DesktopTab, GlobalKey> _keys = {};
+  final Map<DesktopTab, String> _titles = {};
+  DesktopTab? _dragging;
+  Offset _dragStart = Offset.zero;
+  bool _moved = false;
+
+  DesktopTabs get _tabs => widget.tabs;
+
+  GlobalKey _keyFor(DesktopTab tab) => _keys.putIfAbsent(tab, GlobalKey.new);
+
+  Rect? _rectOf(DesktopTab tab) {
+    final box = _keys[tab]?.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.attached) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  /// The index in [DesktopTabs.tabs] a tab dropped at [x] takes.
+  int insertIndexAt(double x) {
+    final tabs = _tabs.tabs;
+    for (var i = 0; i < tabs.length; i++) {
+      final rect = _rectOf(tabs[i]);
+      if (rect != null && x < rect.center.dx) return i;
+    }
+    return tabs.length;
+  }
+
+  void _onDown(DesktopTab tab, PointerDownEvent event) {
+    if (event.buttons != kPrimaryMouseButton) return;
+    _dragging = tab;
+    _dragStart = event.position;
+    _moved = false;
+  }
+
+  void _onMove(PointerMoveEvent event) {
+    final tab = _dragging;
+    final strip = context.findRenderObject();
+    if (tab == null || strip is! RenderBox) return;
+    final local = strip.globalToLocal(event.position);
+    if (local.dy < -_tearDistance ||
+        local.dy > strip.size.height + _tearDistance) {
+      _dragging = null;
+      _popOut(tab, _titles[tab] ?? 'Chat', drag: true);
+      return;
+    }
+    if (!_moved && (event.position - _dragStart).distance < 6) return;
+    _moved = true;
+    final from = _tabs.tabs.indexOf(tab);
+    final rect = _rectOf(tab);
+    if (from < 0 || rect == null || rect.contains(event.position)) return;
+    final to = insertIndexAt(event.position.dx);
+    _tabs.reorder(from, to > from ? to - 1 : to);
+  }
+
+  void _onUp(PointerEvent _) => _dragging = null;
+
   /// Moves [tab] into a window of its own. It stays a tab when Windows
   /// refuses the window.
   Future<void> _popOut(
-    BuildContext context,
     DesktopTab tab,
-    String title,
-  ) async {
+    String title, {
+    bool drag = false,
+  }) async {
     final messenger = ScaffoldMessenger.maybeOf(context);
-    tabs.close(tab);
-    if (await popouts.open(tab, title: title)) return;
-    tabs.open(tab);
+    _tabs.close(tab);
+    if (await widget.popouts.open(tab, title: title, drag: drag)) return;
+    _tabs.open(tab);
     messenger?.showSnackBar(
       const SnackBar(content: Text("Couldn't open a new window for this chat")),
     );
@@ -153,46 +249,77 @@ class _TabStrip extends StatelessWidget {
     final openSession = openId == null || openId.isEmpty
         ? null
         : find(provider.activeSessionServerId ?? '', openId);
-    return Container(
-      height: 34,
-      decoration: const BoxDecoration(
-        color: Colors.black,
-        border: Border(bottom: BorderSide(color: Colors.white12)),
-      ),
-      child: Row(
-        children: [
-          _Tab(
-            title: _title(openSession, fallback: 'New chat'),
-            running: openSession?.running ?? false,
-            selected: tabs.selected == 0,
-            onSelect: tabs.selectMain,
-          ),
-          Expanded(
-            child: ReorderableListView.builder(
-              scrollDirection: Axis.horizontal,
-              buildDefaultDragHandles: false,
-              itemCount: tabs.tabs.length,
-              onReorderItem: tabs.reorder,
-              itemBuilder: (context, i) {
-                final tab = tabs.tabs[i];
-                final session = find(tab.serverId, tab.sessionId);
-                final title = _title(session, fallback: 'Chat');
-                return ReorderableDragStartListener(
-                  key: ValueKey(tab),
-                  index: i,
-                  child: _Tab(
-                    title: title,
-                    onPopOut: () => _popOut(context, tab, title),
-                    running: session?.running ?? false,
-                    selected: tabs.selected == i + 1,
-                    onSelect: () => tabs.select(i + 1),
-                    onClose: () => tabs.close(tab),
+    final tabs = _tabs.tabs;
+    _keys.removeWhere((tab, _) => !tabs.contains(tab));
+    final accent = Theme.of(context).colorScheme.primary;
+    return Listener(
+      onPointerMove: _onMove,
+      onPointerUp: _onUp,
+      onPointerCancel: _onUp,
+      child: Container(
+        height: 34,
+        decoration: const BoxDecoration(
+          color: Colors.black,
+          border: Border(bottom: BorderSide(color: Colors.white12)),
+        ),
+        child: ValueListenableBuilder<int?>(
+          valueListenable: widget.popouts.dockHover,
+          builder: (context, hover, _) {
+            Widget marker(int index) => SizedBox(
+              width: 2,
+              child: ColoredBox(
+                color: hover == index ? accent : Colors.transparent,
+              ),
+            );
+            return Row(
+              children: [
+                _Tab(
+                  title: _title(openSession, fallback: 'New chat'),
+                  running: openSession?.running ?? false,
+                  selected: _tabs.selected == 0,
+                  onSelect: _tabs.selectMain,
+                ),
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final (i, tab) in tabs.indexed) ...[
+                          marker(i),
+                          _tabFor(context, tab, i, find),
+                        ],
+                        marker(tabs.length),
+                      ],
+                    ),
                   ),
-                );
-              },
-            ),
-          ),
-        ],
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _tabFor(
+    BuildContext context,
+    DesktopTab tab,
+    int index,
+    Session? Function(String serverId, String id) find,
+  ) {
+    final session = find(tab.serverId, tab.sessionId);
+    final title = _title(session, fallback: 'Chat');
+    _titles[tab] = title;
+    return Listener(
+      key: _keyFor(tab),
+      onPointerDown: (event) => _onDown(tab, event),
+      child: _Tab(
+        title: title,
+        onPopOut: () => _popOut(tab, title),
+        running: session?.running ?? false,
+        selected: _tabs.selected == index + 1,
+        onSelect: () => _tabs.select(index + 1),
+        onClose: () => _tabs.close(tab),
       ),
     );
   }
