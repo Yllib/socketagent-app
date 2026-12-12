@@ -31,6 +31,13 @@
         <uses-library
             android:name="com.android.extensions.xr"
             android:required="false" />
+        <!-- The XR libraries bring in ARCore, whose manifest sets
+             com.google.ar.core.min_apk_version. Play rejects a bundle that
+             has that without this entry; optional keeps phones without
+             ARCore able to install. -->
+        <meta-data
+            android:name="com.google.ar.core"
+            android:value="optional" />
         <provider
             android:name="com.google.firebase.provider.FirebaseInitProvider"
             tools:node="remove" />
