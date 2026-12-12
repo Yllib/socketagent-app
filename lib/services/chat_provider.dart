@@ -2820,7 +2820,10 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (_pendingInjectedMessageCount > 0) {
       _keepPendingInjectedMessagesAtEnd();
     }
-    super.notifyListeners();
+    // Listeners read the open chat. A window's handler can notify from
+    // inside that window's scope, and a listener run there would take the
+    // window's session for the open chat.
+    _inState(null, super.notifyListeners);
   }
 
   /// Applies a computer's heartbeat to the chat in scope: whether its

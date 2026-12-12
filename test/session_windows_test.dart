@@ -107,4 +107,29 @@ void main() {
       expect(texts(), ['from the open session']);
     }, onClientMessage: sent.add);
   });
+  test('listeners read the open chat while a window chat loads', () async {
+    await withSession((provider, send) async {
+      await send({
+        'type': 'server_capabilities',
+        'backends': ['claude'],
+        'multiSession': {'version': 1},
+      });
+      // The desktop tab strip follows the open chat this way. When a
+      // window's load notified from inside the window's scope, the strip
+      // read the window's session as the open chat and swapped them in a
+      // loop.
+      final seen = <String?>{};
+      void listener() => seen.add(provider.activeSessionId);
+      provider.addListener(listener);
+      final window = provider.openSessionWindow(
+        'multi-client-server',
+        'other-session',
+      );
+      await send(text('other-session', 'w1', 'from the window session'));
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      provider.removeListener(listener);
+      expect(seen, {'shared-session'});
+      provider.closeSessionWindow(window);
+    });
+  });
 }
