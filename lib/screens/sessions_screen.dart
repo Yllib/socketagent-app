@@ -435,6 +435,28 @@ class _SessionsTabState extends State<SessionsTab> {
       await openConversation(context);
       return;
     }
+    // On Windows a second session opens in a tab beside the open chat.
+    if (sessionId != null &&
+        !sdkSession &&
+        AppPlatform.isWindows &&
+        (provider.activeSessionId ?? '').isNotEmpty) {
+      final session = provider.sessions
+          .where(
+            (s) =>
+                s.id == sessionId &&
+                (serverId == null ||
+                    serverId.isEmpty ||
+                    s.serverId == serverId),
+          )
+          .firstOrNull;
+      if (session != null &&
+          provider.sessionWindowsSupported(session.serverId)) {
+        context.read<DesktopWorkspaceController>().tabs.open(
+          DesktopTab(session.serverId, session.id),
+        );
+        return;
+      }
+    }
     // On Android XR a session opens in a window of its own.
     if (sessionId != null && !sdkSession && XrController.shared.available) {
       final session = provider.sessions

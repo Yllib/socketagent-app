@@ -16,10 +16,20 @@ class SessionWindow extends StatefulWidget {
     super.key,
     required this.serverId,
     required this.sessionId,
+    this.embedded = false,
+    this.visible = true,
+    this.sidebarVisible = false,
+    this.onToggleSidebar,
   });
 
   final String serverId;
   final String sessionId;
+
+  /// Passed to [HomeScreen]: a desktop tab beside the sidebar.
+  final bool embedded;
+  final bool visible;
+  final bool sidebarVisible;
+  final VoidCallback? onToggleSidebar;
 
   @override
   State<SessionWindow> createState() => _SessionWindowState();
@@ -48,6 +58,11 @@ class _SessionWindowState extends State<SessionWindow> {
   Widget build(BuildContext context) =>
       ChangeNotifierProvider<ChatProvider>.value(
         value: _view,
-        child: const HomeScreen(),
+        child: HomeScreen(
+          embedded: widget.embedded,
+          visible: widget.visible,
+          sidebarVisible: widget.sidebarVisible,
+          onToggleSidebar: widget.onToggleSidebar,
+        ),
       );
 }

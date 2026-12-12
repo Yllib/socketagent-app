@@ -9,9 +9,9 @@ import '../services/desktop_shortcuts.dart';
 import '../services/desktop_workspace_controller.dart';
 import '../widgets/computer_access_dialog.dart';
 import '../widgets/device_approval_dialog.dart';
+import '../widgets/desktop_chat_tabs.dart';
 import '../widgets/desktop_split_view.dart';
 import '../widgets/pause_while_hidden.dart';
-import 'home_screen.dart';
 import '../services/connection_manager.dart';
 import '../services/update_service.dart';
 import '../services/websocket_service.dart';
@@ -292,6 +292,18 @@ class MainShellScreenState extends State<MainShellScreen>
           return false;
         }
         _desktopController!.sendShortcut(shortcut);
+      case DesktopShortcut.closeTab:
+        final tabs = _desktopController!.tabs;
+        final tab = tabs.selectedTab;
+        if (_currentIndex != sessionsIndex || tab == null) return false;
+        tabs.close(tab);
+      case DesktopShortcut.nextSession || DesktopShortcut.previousSession
+          when _currentIndex == sessionsIndex &&
+              !_desktopController!.tabs.isEmpty:
+        // With tabs open, Ctrl+Tab moves between them.
+        _desktopController!.tabs.cycle(
+          shortcut == DesktopShortcut.nextSession ? 1 : -1,
+        );
       default:
         _onTabChanged(sessionsIndex);
         _desktopController!.sendShortcut(shortcut);
@@ -440,8 +452,8 @@ class MainShellScreenState extends State<MainShellScreen>
             ),
           );
         }
-        return HomeScreen(
-          embedded: true,
+        return DesktopChatTabs(
+          tabs: controller.tabs,
           visible: visible,
           sidebarVisible: sidebarVisible,
           onToggleSidebar: toggleSidebar,

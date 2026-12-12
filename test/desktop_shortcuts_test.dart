@@ -32,6 +32,7 @@ void main() {
     expect(press(LogicalKeyboardKey.keyN), DesktopShortcut.newSession);
     expect(press(LogicalKeyboardKey.keyK), DesktopShortcut.switchSession);
     expect(press(LogicalKeyboardKey.keyF), DesktopShortcut.find);
+    expect(press(LogicalKeyboardKey.keyW), DesktopShortcut.closeTab);
     expect(press(LogicalKeyboardKey.tab), DesktopShortcut.nextSession);
     expect(
       press(LogicalKeyboardKey.tab, shift: true),

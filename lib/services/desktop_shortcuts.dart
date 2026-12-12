@@ -10,6 +10,7 @@ enum DesktopShortcut {
   nextSession,
   previousSession,
   find,
+  closeTab,
   textLarger,
   textSmaller,
   textReset,
@@ -38,6 +39,7 @@ DesktopShortcut? desktopShortcutFor(
     LogicalKeyboardKey.keyN => DesktopShortcut.newSession,
     LogicalKeyboardKey.keyK => DesktopShortcut.switchSession,
     LogicalKeyboardKey.keyF => DesktopShortcut.find,
+    LogicalKeyboardKey.keyW => DesktopShortcut.closeTab,
     LogicalKeyboardKey.equal ||
     LogicalKeyboardKey.add ||
     LogicalKeyboardKey.numpadAdd => DesktopShortcut.textLarger,
