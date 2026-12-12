@@ -9,6 +9,8 @@
 
 #include <map>
 #include <optional>
+#include <string>
+#include <vector>
 #include <memory>
 
 // Extra top-level windows drawn by the app's one Flutter engine. Each one is
@@ -26,16 +28,23 @@
 // dragged by its title bar, Dart gets dragMove and then dragEnd
 // {viewId, x, y} with the cursor in the main view's logical pixels, so it
 // can dock the window back into the tab strip.
+//
+// Files dragged from Explorer over a window send fileDrag {viewId, over}
+// and, when dropped, fileDrop {viewId, paths}. The desktop_drop plugin only
+// watches the main window.
 class PopoutWindows {
  public:
   PopoutWindows(flutter::BinaryMessenger* messenger, HWND main_view);
   ~PopoutWindows();
 
  private:
+  class FileDropTarget;
+
   struct Popout {
     HWND window = nullptr;
     FlutterDesktopViewControllerRef controller = nullptr;
     int64_t view_id = 0;
+    FileDropTarget* drop_target = nullptr;
   };
 
   static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam,
@@ -45,6 +54,8 @@ class PopoutWindows {
   void Close(int64_t view_id);
   void StartDrag(HWND window);
   void SendDrag(const char* method, int64_t view_id);
+  void SendFileDrag(int64_t view_id, bool over);
+  void SendFileDrop(int64_t view_id, const std::vector<std::string>& paths);
   Popout* Find(HWND window);
 
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;

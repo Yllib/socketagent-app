@@ -8,6 +8,7 @@ import '../models/session_scheduled_tasks.dart';
 import 'tasks/linked_tasks_strip.dart';
 import 'tasks/tasks_screen.dart';
 import '../widgets/outgoing_queue_notice.dart';
+import '../services/desktop_popouts.dart';
 import '../services/desktop_clipboard_attachments.dart';
 import '../models/chat_find.dart';
 import '../models/context_meter.dart';
@@ -1253,38 +1254,55 @@ class _ChatScreenState extends State<_ChatScreen> {
   }
 
   /// On Windows, files dragged from Explorer onto the chat attach to the
-  /// composer. Folders are skipped; only files can be uploaded.
+  /// composer. Folders are skipped; only files can be uploaded. A chat in a
+  /// pop-out window takes the files dropped on that window; desktop_drop
+  /// only reports drops on the main window, in its coordinates.
   Widget _fileDropTarget(ChatProvider provider, Widget child) {
     if (!AppPlatform.isWindows) return child;
+    void attach(Iterable<String> paths) {
+      provider.attachFilePaths(paths);
+      _focusNode.requestFocus();
+    }
+
+    final popout = DesktopPopoutScope.maybeOf(context);
+    if (popout != null) {
+      return DesktopPopoutFileDrop(
+        scope: popout,
+        enabled: widget.visible,
+        onDrop: attach,
+        builder: (context, over) => _withDropOverlay(child, over),
+      );
+    }
     return DropTarget(
       enable: widget.visible,
       onDragEntered: (_) => setState(() => _fileDragOver = true),
       onDragExited: (_) => setState(() => _fileDragOver = false),
       onDragDone: (details) {
         setState(() => _fileDragOver = false);
-        provider.attachFilePaths(details.files.map((file) => file.path));
-        _focusNode.requestFocus();
+        attach(details.files.map((file) => file.path));
       },
-      child: Stack(
-        children: [
-          child,
-          if (_fileDragOver)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Container(
-                  color: Colors.black.withAlpha(200),
-                  alignment: Alignment.center,
-                  child: const Text(
-                    'Drop to attach',
-                    style: TextStyle(fontSize: 18, color: Colors.white),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
+      child: _withDropOverlay(child, _fileDragOver),
     );
   }
+
+  Widget _withDropOverlay(Widget child, bool over) => Stack(
+    children: [
+      child,
+      if (over)
+        Positioned.fill(
+          child: IgnorePointer(
+            child: Container(
+              color: Colors.black.withAlpha(200),
+              alignment: Alignment.center,
+              child: const Text(
+                'Drop to attach',
+                style: TextStyle(fontSize: 18, color: Colors.white),
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {

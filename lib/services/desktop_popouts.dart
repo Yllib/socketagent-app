@@ -35,6 +35,32 @@ class DesktopPopouts extends ChangeNotifier {
   /// it is not over the tab strip. The strip marks that spot.
   final dockHover = ValueNotifier<int?>(null);
 
+  final Map<int, ValueNotifier<bool>> _fileDragOver = {};
+  final Map<int, void Function(List<String> paths)> _fileDropHandlers = {};
+
+  /// Whether files from Explorer are being dragged over window [viewId].
+  ValueListenable<bool> fileDragOver(int viewId) =>
+      _fileDragOver.putIfAbsent(viewId, () => ValueNotifier(false));
+
+  void _listen() {
+    if (_listening) return;
+    _listening = true;
+    _channel.setMethodCallHandler(_onCall);
+  }
+
+  /// Sets what takes the files dropped on window [viewId]; null clears it.
+  void setFileDropHandler(
+    int viewId,
+    void Function(List<String> paths)? handler,
+  ) {
+    _listen();
+    if (handler == null) {
+      _fileDropHandlers.remove(viewId);
+    } else {
+      _fileDropHandlers[viewId] = handler;
+    }
+  }
+
   /// Open windows by engine view ID.
   Map<int, DesktopTab> get windows => Map.unmodifiable(_windows);
 
@@ -56,10 +82,7 @@ class DesktopPopouts extends ChangeNotifier {
     required String title,
     bool drag = false,
   }) async {
-    if (!_listening) {
-      _listening = true;
-      _channel.setMethodCallHandler(_onCall);
-    }
+    _listen();
     final existing = viewOf(tab);
     if (existing != null) {
       await _channel.invokeMethod<void>('activate', {'viewId': existing});
@@ -91,6 +114,8 @@ class DesktopPopouts extends ChangeNotifier {
   /// then the engine drops the view and Windows destroys the window.
   Future<void> close(int viewId) async {
     if (_windows.remove(viewId) == null) return;
+    _fileDropHandlers.remove(viewId);
+    _fileDragOver.remove(viewId)?.dispose();
     notifyListeners();
     await WidgetsBinding.instance.endOfFrame;
     await _channel.invokeMethod<void>('close', {'viewId': viewId});
@@ -117,6 +142,13 @@ class DesktopPopouts extends ChangeNotifier {
       case 'dragEnd':
         dockHover.value = null;
         await _dockIfOverStrip(viewId, point);
+      case 'fileDrag':
+        _fileDragOver[viewId]?.value = arguments['over'] == true;
+      case 'fileDrop':
+        final paths = arguments['paths'];
+        if (paths is List) {
+          _fileDropHandlers[viewId]?.call(paths.whereType<String>().toList());
+        }
     }
   }
 
@@ -135,8 +167,88 @@ class DesktopPopouts extends ChangeNotifier {
   @override
   void dispose() {
     dockHover.dispose();
+    for (final notifier in _fileDragOver.values) {
+      notifier.dispose();
+    }
     super.dispose();
   }
+}
+
+/// Marks a widget subtree as drawn in pop-out window [viewId].
+class DesktopPopoutScope extends InheritedWidget {
+  const DesktopPopoutScope({
+    super.key,
+    required this.viewId,
+    required this.popouts,
+    required super.child,
+  });
+
+  final int viewId;
+  final DesktopPopouts popouts;
+
+  static DesktopPopoutScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<DesktopPopoutScope>();
+
+  @override
+  bool updateShouldNotify(DesktopPopoutScope old) =>
+      viewId != old.viewId || popouts != old.popouts;
+}
+
+/// Takes files dropped from Explorer on the pop-out window around it, the
+/// way desktop_drop's DropTarget does for the main window.
+class DesktopPopoutFileDrop extends StatefulWidget {
+  const DesktopPopoutFileDrop({
+    super.key,
+    required this.scope,
+    required this.enabled,
+    required this.onDrop,
+    required this.builder,
+  });
+
+  final DesktopPopoutScope scope;
+  final bool enabled;
+  final void Function(List<String> paths) onDrop;
+
+  /// Builds the content, with [over] true while files hover the window.
+  final Widget Function(BuildContext context, bool over) builder;
+
+  @override
+  State<DesktopPopoutFileDrop> createState() => _DesktopPopoutFileDropState();
+}
+
+class _DesktopPopoutFileDropState extends State<DesktopPopoutFileDrop> {
+  @override
+  void initState() {
+    super.initState();
+    _register();
+  }
+
+  @override
+  void didUpdateWidget(DesktopPopoutFileDrop old) {
+    super.didUpdateWidget(old);
+    if (old.scope.viewId != widget.scope.viewId) {
+      old.scope.popouts.setFileDropHandler(old.scope.viewId, null);
+    }
+    _register();
+  }
+
+  @override
+  void dispose() {
+    widget.scope.popouts.setFileDropHandler(widget.scope.viewId, null);
+    super.dispose();
+  }
+
+  void _register() => widget.scope.popouts.setFileDropHandler(
+    widget.scope.viewId,
+    widget.enabled ? (paths) => widget.onDrop(paths) : null,
+  );
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: widget.scope.popouts.fileDragOver(widget.scope.viewId),
+    builder: (context, over, _) =>
+        widget.builder(context, over && widget.enabled),
+  );
 }
 
 /// Puts one [View] per popped-out window beside [child], built by
@@ -165,7 +277,13 @@ class DesktopPopoutViews extends StatelessWidget {
             View(
               key: ValueKey(viewId),
               view: view,
-              child: windowBuilder(context, tab),
+              child: DesktopPopoutScope(
+                viewId: viewId,
+                popouts: popouts,
+                child: Builder(
+                  builder: (context) => windowBuilder(context, tab),
+                ),
+              ),
             ),
       ];
       return ViewAnchor(

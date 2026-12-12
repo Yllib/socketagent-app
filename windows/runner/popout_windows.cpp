@@ -1,6 +1,8 @@
 #include "popout_windows.h"
 
 #include <dwmapi.h>
+#include <ole2.h>
+#include <shellapi.h>
 #include <flutter/standard_method_codec.h>
 
 #include "resource.h"
@@ -56,11 +58,96 @@ HWND ViewWindow(FlutterDesktopViewControllerRef controller) {
       FlutterDesktopViewControllerGetView(controller));
 }
 
+std::string Utf8(const std::wstring& wide) {
+  int length = WideCharToMultiByte(CP_UTF8, 0, wide.c_str(),
+                                   static_cast<int>(wide.size()), nullptr, 0,
+                                   nullptr, nullptr);
+  std::string text(length, '\0');
+  WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), static_cast<int>(wide.size()),
+                      text.data(), length, nullptr, nullptr);
+  return text;
+}
+
 }  // namespace
+
+// Takes files dragged from Explorer onto one pop-out window.
+class PopoutWindows::FileDropTarget : public IDropTarget {
+ public:
+  FileDropTarget(PopoutWindows* owner, int64_t view_id)
+      : owner_(owner), view_id_(view_id) {}
+
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** object) override {
+    if (iid == IID_IUnknown || iid == IID_IDropTarget) {
+      *object = static_cast<IDropTarget*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *object = nullptr;
+    return E_NOINTERFACE;
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override { return ++references_; }
+  ULONG STDMETHODCALLTYPE Release() override {
+    ULONG left = --references_;
+    if (left == 0) delete this;
+    return left;
+  }
+
+  HRESULT STDMETHODCALLTYPE DragEnter(IDataObject* data, DWORD, POINTL,
+                                      DWORD* effect) override {
+    FORMATETC format{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+    accepts_ = data->QueryGetData(&format) == S_OK;
+    *effect = accepts_ ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+    if (accepts_) owner_->SendFileDrag(view_id_, true);
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE DragOver(DWORD, POINTL, DWORD* effect) override {
+    *effect = accepts_ ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE DragLeave() override {
+    if (accepts_) owner_->SendFileDrag(view_id_, false);
+    accepts_ = false;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE Drop(IDataObject* data, DWORD, POINTL,
+                                 DWORD* effect) override {
+    *effect = DROPEFFECT_NONE;
+    if (!accepts_) return S_OK;
+    accepts_ = false;
+    owner_->SendFileDrag(view_id_, false);
+    FORMATETC format{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+    STGMEDIUM medium{};
+    if (data->GetData(&format, &medium) != S_OK) return S_OK;
+    std::vector<std::string> paths;
+    if (auto drop = static_cast<HDROP>(GlobalLock(medium.hGlobal))) {
+      const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
+      for (UINT i = 0; i < count; ++i) {
+        const UINT length = DragQueryFileW(drop, i, nullptr, 0);
+        std::wstring path(length, L'\0');
+        DragQueryFileW(drop, i, path.data(), length + 1);
+        paths.push_back(Utf8(path));
+      }
+      GlobalUnlock(medium.hGlobal);
+    }
+    ReleaseStgMedium(&medium);
+    *effect = DROPEFFECT_COPY;
+    owner_->SendFileDrop(view_id_, paths);
+    return S_OK;
+  }
+
+ private:
+  PopoutWindows* owner_;
+  int64_t view_id_;
+  ULONG references_ = 1;
+  bool accepts_ = false;
+};
 
 PopoutWindows::PopoutWindows(flutter::BinaryMessenger* messenger,
                              HWND main_view)
     : main_view_(main_view) {
+  // Drag and drop needs OLE on this thread. The count is per call, so this
+  // pairs with the OleUninitialize in the destructor.
+  OleInitialize(nullptr);
   WNDCLASS window_class{};
   window_class.hCursor = LoadCursor(nullptr, IDC_ARROW);
   window_class.lpszClassName = kClassName;
@@ -113,6 +200,7 @@ PopoutWindows::~PopoutWindows() {
   channel_->SetMethodCallHandler(nullptr);
   while (!popouts_.empty()) Close(popouts_.begin()->first);
   UnregisterClass(kClassName, GetModuleHandle(nullptr));
+  OleUninitialize();
 }
 
 // Opens a window with its top-left corner at x, y in physical screen pixels,
@@ -161,7 +249,12 @@ std::optional<int64_t> PopoutWindows::Open(const flutter::EncodableMap& args) {
              client.bottom - client.top, TRUE);
 
   const int64_t view_id = FlutterDesktopViewControllerGetViewId(controller);
-  popouts_[view_id] = Popout{window, controller, view_id};
+  auto drop_target = new FileDropTarget(this, view_id);
+  if (RegisterDragDrop(window, drop_target) != S_OK) {
+    drop_target->Release();
+    drop_target = nullptr;
+  }
+  popouts_[view_id] = Popout{window, controller, view_id, drop_target};
   ShowWindow(window, SW_SHOWNORMAL);
   SetForegroundWindow(window);
   SetFocus(view);
@@ -214,8 +307,33 @@ void PopoutWindows::Close(int64_t view_id) {
   Popout popout = it->second;
   popouts_.erase(it);
   SetWindowLongPtr(popout.window, GWLP_USERDATA, 0);
+  if (popout.drop_target) {
+    RevokeDragDrop(popout.window);
+    popout.drop_target->Release();
+  }
   FlutterDesktopViewControllerDestroy(popout.controller);
   DestroyWindow(popout.window);
+}
+
+void PopoutWindows::SendFileDrag(int64_t view_id, bool over) {
+  channel_->InvokeMethod(
+      "fileDrag",
+      std::make_unique<flutter::EncodableValue>(flutter::EncodableMap{
+          {flutter::EncodableValue("viewId"), flutter::EncodableValue(view_id)},
+          {flutter::EncodableValue("over"), flutter::EncodableValue(over)},
+      }));
+}
+
+void PopoutWindows::SendFileDrop(int64_t view_id,
+                                 const std::vector<std::string>& paths) {
+  flutter::EncodableList list;
+  for (const auto& path : paths) list.emplace_back(path);
+  channel_->InvokeMethod(
+      "fileDrop",
+      std::make_unique<flutter::EncodableValue>(flutter::EncodableMap{
+          {flutter::EncodableValue("viewId"), flutter::EncodableValue(view_id)},
+          {flutter::EncodableValue("paths"), flutter::EncodableValue(list)},
+      }));
 }
 
 PopoutWindows::Popout* PopoutWindows::Find(HWND window) {
