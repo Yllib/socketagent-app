@@ -29,6 +29,8 @@ bool FlutterWindow::OnCreate() {
   desktop_shell_ = std::make_unique<DesktopShell>(GetHandle(),
       flutter_controller_->view()->GetNativeWindow(),
       flutter_controller_->engine()->messenger());
+  popout_windows_ = std::make_unique<PopoutWindows>(
+      flutter_controller_->engine()->messenger());
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     desktop_shell_->ShowInitial();
   });
@@ -42,6 +44,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  popout_windows_.reset();
   desktop_shell_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;

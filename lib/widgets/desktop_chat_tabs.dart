@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../models/message.dart';
 import '../screens/home_screen.dart';
 import '../services/chat_provider.dart';
+import '../services/desktop_popouts.dart';
 import '../services/desktop_workspace_controller.dart';
 import 'session_window.dart';
 
@@ -18,12 +19,14 @@ class DesktopChatTabs extends StatefulWidget {
   const DesktopChatTabs({
     super.key,
     required this.tabs,
+    required this.popouts,
     required this.visible,
     required this.sidebarVisible,
     required this.onToggleSidebar,
   });
 
   final DesktopTabs tabs;
+  final DesktopPopouts popouts;
   final bool visible;
   final bool sidebarVisible;
   final VoidCallback onToggleSidebar;
@@ -66,6 +69,7 @@ class _DesktopChatTabsState extends State<DesktopChatTabs> {
     // The open chat shows it now, so it needs no tab of its own.
     if (next != null) tabs.close(next);
     if (previous != null &&
+        !widget.popouts.contains(previous) &&
         _provider.sessionWindowsSupported(previous.serverId)) {
       tabs.keep(previous);
     }
@@ -85,7 +89,7 @@ class _DesktopChatTabsState extends State<DesktopChatTabs> {
             if (tabs.isEmpty)
               const SizedBox.shrink()
             else
-              _TabStrip(tabs: tabs),
+              _TabStrip(tabs: tabs, popouts: widget.popouts),
             Expanded(
               child: IndexedStack(
                 index: tabs.selected,
@@ -118,9 +122,26 @@ class _DesktopChatTabsState extends State<DesktopChatTabs> {
 }
 
 class _TabStrip extends StatelessWidget {
-  const _TabStrip({required this.tabs});
+  const _TabStrip({required this.tabs, required this.popouts});
 
   final DesktopTabs tabs;
+  final DesktopPopouts popouts;
+
+  /// Moves [tab] into a window of its own. It stays a tab when Windows
+  /// refuses the window.
+  Future<void> _popOut(
+    BuildContext context,
+    DesktopTab tab,
+    String title,
+  ) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    tabs.close(tab);
+    if (await popouts.open(tab, title: title)) return;
+    tabs.open(tab);
+    messenger?.showSnackBar(
+      const SnackBar(content: Text("Couldn't open a new window for this chat")),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -151,16 +172,17 @@ class _TabStrip extends StatelessWidget {
               scrollDirection: Axis.horizontal,
               buildDefaultDragHandles: false,
               itemCount: tabs.tabs.length,
-              onReorder: (from, to) =>
-                  tabs.reorder(from, to > from ? to - 1 : to),
+              onReorderItem: tabs.reorder,
               itemBuilder: (context, i) {
                 final tab = tabs.tabs[i];
                 final session = find(tab.serverId, tab.sessionId);
+                final title = _title(session, fallback: 'Chat');
                 return ReorderableDragStartListener(
                   key: ValueKey(tab),
                   index: i,
                   child: _Tab(
-                    title: _title(session, fallback: 'Chat'),
+                    title: title,
+                    onPopOut: () => _popOut(context, tab, title),
                     running: session?.running ?? false,
                     selected: tabs.selected == i + 1,
                     onSelect: () => tabs.select(i + 1),
@@ -190,6 +212,7 @@ class _Tab extends StatelessWidget {
     required this.selected,
     required this.onSelect,
     this.onClose,
+    this.onPopOut,
   });
 
   final String title;
@@ -197,6 +220,28 @@ class _Tab extends StatelessWidget {
   final bool selected;
   final VoidCallback onSelect;
   final VoidCallback? onClose;
+  final VoidCallback? onPopOut;
+
+  Future<void> _showMenu(BuildContext context, Offset position) async {
+    final close = onClose;
+    final popOut = onPopOut;
+    final choice = await showMenu<VoidCallback>(
+      context: context,
+      position: RelativeRect.fromLTRB(
+        position.dx,
+        position.dy,
+        position.dx,
+        position.dy,
+      ),
+      items: [
+        if (popOut != null)
+          PopupMenuItem(value: popOut, child: const Text('Move to new window')),
+        if (close != null)
+          PopupMenuItem(value: close, child: const Text('Close tab')),
+      ],
+    );
+    choice?.call();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -208,6 +253,9 @@ class _Tab extends StatelessWidget {
       },
       child: InkWell(
         onTap: onSelect,
+        onSecondaryTapUp: onPopOut == null && onClose == null
+            ? null
+            : (details) => _showMenu(context, details.globalPosition),
         child: Container(
           constraints: const BoxConstraints(maxWidth: 220),
           padding: EdgeInsets.only(left: 12, right: close == null ? 12 : 2),

@@ -9,6 +9,7 @@ import 'config/app_distribution.dart';
 import 'services/chat_provider.dart';
 import 'services/google_auth.dart';
 import 'config/app_theme.dart';
+import 'services/desktop_popouts.dart';
 import 'services/desktop_workspace_controller.dart';
 import 'services/desktop_window_service.dart';
 import 'services/desktop_audio.dart';
@@ -17,6 +18,7 @@ import 'services/theme_mode_controller.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'widgets/desktop_window_frame.dart';
 import 'widgets/desktop_startup.dart';
+import 'widgets/session_window.dart';
 import 'services/notification_service.dart';
 import 'services/push_notification_service.dart';
 import 'services/firebase_project_configuration_service.dart';
@@ -143,68 +145,112 @@ class ClaudeAssistantApp extends StatelessWidget {
         ChangeNotifierProvider.value(value: themeMode),
       ],
       child: Consumer<ThemeModeController>(
-        builder: (context, themeMode, _) => MaterialApp(
-          title: AppPlatform.isWindows ? 'SocketAgent Desktop' : 'SocketAgent',
-          builder: (context, child) {
-            // Status and navigation bar icons follow the theme on screens
-            // without an AppBar; an AppBar's own style still wins at the top.
-            final theme = Theme.of(context);
-            final dark = theme.brightness == Brightness.dark;
-            final body = AnnotatedRegion<SystemUiOverlayStyle>(
-              value: SystemUiOverlayStyle(
-                statusBarColor: Colors.transparent,
-                statusBarIconBrightness: dark
-                    ? Brightness.light
-                    : Brightness.dark,
-                statusBarBrightness: dark ? Brightness.dark : Brightness.light,
-                systemNavigationBarColor: theme.colorScheme.surface,
-                systemNavigationBarIconBrightness: dark
-                    ? Brightness.light
-                    : Brightness.dark,
-              ),
-              child: child ?? const SizedBox.shrink(),
-            );
-            final keyboard = webKeyboardInset;
-            if (keyboard != null) {
-              return ValueListenableBuilder<double>(
-                valueListenable: keyboard,
-                builder: (context, inset, body) => MediaQuery(
-                  data: MediaQuery.of(context).copyWith(
-                    viewInsets: MediaQuery.viewInsetsOf(
-                      context,
-                    ).copyWith(bottom: inset),
-                  ),
-                  child: body!,
+        builder: (context, themeMode, _) => _withPopouts(
+          context,
+          themeMode,
+          MaterialApp(
+            title: AppPlatform.isWindows
+                ? 'SocketAgent Desktop'
+                : 'SocketAgent',
+            builder: (context, child) {
+              // Status and navigation bar icons follow the theme on screens
+              // without an AppBar; an AppBar's own style still wins at the top.
+              final theme = Theme.of(context);
+              final dark = theme.brightness == Brightness.dark;
+              final body = AnnotatedRegion<SystemUiOverlayStyle>(
+                value: SystemUiOverlayStyle(
+                  statusBarColor: Colors.transparent,
+                  statusBarIconBrightness: dark
+                      ? Brightness.light
+                      : Brightness.dark,
+                  statusBarBrightness: dark
+                      ? Brightness.dark
+                      : Brightness.light,
+                  systemNavigationBarColor: theme.colorScheme.surface,
+                  systemNavigationBarIconBrightness: dark
+                      ? Brightness.light
+                      : Brightness.dark,
                 ),
-                child: body,
+                child: child ?? const SizedBox.shrink(),
               );
-            }
-            return AppPlatform.isWindows
-                ? Overlay.wrap(
-                    child: DesktopWindowFrame(
-                      child: ValueListenableBuilder<double>(
-                        valueListenable: DesktopTextScale.value,
-                        builder: (context, scale, body) => MediaQuery(
-                          data: MediaQuery.of(
-                            context,
-                          ).copyWith(textScaler: TextScaler.linear(scale)),
-                          child: body!,
-                        ),
-                        child: body,
-                      ),
+              final keyboard = webKeyboardInset;
+              if (keyboard != null) {
+                return ValueListenableBuilder<double>(
+                  valueListenable: keyboard,
+                  builder: (context, inset, body) => MediaQuery(
+                    data: MediaQuery.of(context).copyWith(
+                      viewInsets: MediaQuery.viewInsetsOf(
+                        context,
+                      ).copyWith(bottom: inset),
                     ),
-                  )
-                : XrHost(child: body);
-          },
-          debugShowCheckedModeBanner: false,
-          navigatorKey: appNavigatorKey,
-          navigatorObservers: [routeObserver],
-          theme: appTheme(brightness: Brightness.light),
-          darkTheme: appTheme(),
-          themeMode: themeMode.mode,
-          home: const AppLauncher(),
+                    child: body!,
+                  ),
+                  child: body,
+                );
+              }
+              return AppPlatform.isWindows
+                  ? Overlay.wrap(
+                      child: DesktopWindowFrame(
+                        child: ValueListenableBuilder<double>(
+                          valueListenable: DesktopTextScale.value,
+                          builder: (context, scale, body) => MediaQuery(
+                            data: MediaQuery.of(
+                              context,
+                            ).copyWith(textScaler: TextScaler.linear(scale)),
+                            child: body!,
+                          ),
+                          child: body,
+                        ),
+                      ),
+                    )
+                  : XrHost(child: body);
+            },
+            debugShowCheckedModeBanner: false,
+            navigatorKey: appNavigatorKey,
+            navigatorObservers: [routeObserver],
+            theme: appTheme(brightness: Brightness.light),
+            darkTheme: appTheme(),
+            themeMode: themeMode.mode,
+            home: const AppLauncher(),
+          ),
         ),
       ),
+    );
+  }
+
+  /// On Windows, chats moved out of the tab strip draw into their own
+  /// windows from here. Each window gets its own MaterialApp, so its dialogs
+  /// and menus open in that window.
+  static Widget _withPopouts(
+    BuildContext context,
+    ThemeModeController themeMode,
+    Widget app,
+  ) {
+    if (!AppPlatform.isWindows) return app;
+    return DesktopPopoutViews(
+      popouts: context.read<DesktopWorkspaceController>().popouts,
+      windowBuilder: (context, tab) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: appTheme(brightness: Brightness.light),
+        darkTheme: appTheme(),
+        themeMode: themeMode.mode,
+        builder: (context, child) => ValueListenableBuilder<double>(
+          valueListenable: DesktopTextScale.value,
+          builder: (context, scale, body) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(scale)),
+            child: body!,
+          ),
+          child: child,
+        ),
+        home: SessionWindow(
+          serverId: tab.serverId,
+          sessionId: tab.sessionId,
+          embedded: true,
+        ),
+      ),
+      child: app,
     );
   }
 }

@@ -10,6 +10,7 @@
 
 #include "win32_window.h"
 #include "desktop_shell.h"
+#include "popout_windows.h"
 
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
@@ -27,6 +28,7 @@ class FlutterWindow : public Win32Window {
 
  private:
   std::unique_ptr<DesktopShell> desktop_shell_;
+  std::unique_ptr<PopoutWindows> popout_windows_;
 
   // The project to run.
   flutter::DartProject project_;

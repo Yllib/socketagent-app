@@ -454,6 +454,7 @@ class MainShellScreenState extends State<MainShellScreen>
         }
         return DesktopChatTabs(
           tabs: controller.tabs,
+          popouts: controller.popouts,
           visible: visible,
           sidebarVisible: sidebarVisible,
           onToggleSidebar: toggleSidebar,

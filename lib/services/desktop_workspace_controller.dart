@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'desktop_popouts.dart';
 import 'desktop_shortcuts.dart';
 
 /// Selects the desktop conversation pane without adding a full-screen route,
@@ -15,6 +16,7 @@ class DesktopWorkspaceController extends ChangeNotifier {
 
   /// Chats open in tabs beside the open chat.
   final tabs = DesktopTabs();
+  final popouts = DesktopPopouts();
 
   /// Session shortcuts go to the sidebar, find to the open chat.
   Stream<DesktopShortcut> get shortcuts => _shortcuts.stream;
@@ -32,6 +34,7 @@ class DesktopWorkspaceController extends ChangeNotifier {
   void dispose() {
     _shortcuts.close();
     tabs.dispose();
+    popouts.dispose();
     super.dispose();
   }
 }

@@ -451,9 +451,14 @@ class _SessionsTabState extends State<SessionsTab> {
           .firstOrNull;
       if (session != null &&
           provider.sessionWindowsSupported(session.serverId)) {
-        context.read<DesktopWorkspaceController>().tabs.open(
-          DesktopTab(session.serverId, session.id),
-        );
+        final workspace = context.read<DesktopWorkspaceController>();
+        final tab = DesktopTab(session.serverId, session.id);
+        // A chat already in its own window comes to the front there.
+        if (workspace.popouts.contains(tab)) {
+          unawaited(workspace.popouts.open(tab, title: session.title));
+        } else {
+          workspace.tabs.open(tab);
+        }
         return;
       }
     }
