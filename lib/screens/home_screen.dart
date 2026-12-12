@@ -1492,6 +1492,8 @@ class _ChatScreenState extends State<_ChatScreen> {
                         meter: _contextMeter(provider, provider.lastUsage!),
                         onTap: () => _showContextDialog(provider.lastUsage!),
                       ),
+                    // This window's zoom, on Android XR only.
+                    const XrZoomButton(),
                     ConnectionDot(status: provider.activeSessionStatus),
                   ],
                 ),

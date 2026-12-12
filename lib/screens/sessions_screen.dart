@@ -2672,6 +2672,7 @@ class _SessionsTabState extends State<SessionsTab> {
                     ),
                   ]
                 : [
+                    const XrZoomButton(),
                     const XrMenuButton(),
                     if (widget.sidebar)
                       IconButton(

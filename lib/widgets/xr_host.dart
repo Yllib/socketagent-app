@@ -42,9 +42,10 @@ class XrHost extends StatelessWidget {
             ],
           );
         }
+        final zoomedApp = XrZoom(zoom: xr.zoomOf(null), child: app);
         final main = xr.mainSize;
         if (main == null) {
-          return Stack(children: [Positioned.fill(child: app)]);
+          return Stack(children: [Positioned.fill(child: zoomedApp)]);
         }
         final layout = xr.canvasLayout();
         return Stack(
@@ -56,7 +57,7 @@ class XrHost extends StatelessWidget {
               height: main.height,
               child: MediaQuery(
                 data: media.copyWith(size: main),
-                child: app,
+                child: zoomedApp,
               ),
             ),
             for (final window in xr.windows)
@@ -71,10 +72,119 @@ class XrHost extends StatelessWidget {
                     viewInsets: EdgeInsets.zero,
                   ),
                   // Its own layer, so a busy window does not repaint the rest.
-                  child: RepaintBoundary(child: _XrWindowFrame(window: window)),
+                  child: RepaintBoundary(
+                    child: XrWindowScope(
+                      window: window,
+                      child: XrZoom(
+                        zoom: window.zoom,
+                        child: _XrWindowFrame(window: window),
+                      ),
+                    ),
+                  ),
                 ),
               ),
           ],
+        );
+      },
+    );
+  }
+}
+
+/// Draws [child] [zoom] times its normal size: it lays the child out in the
+/// space divided by [zoom] and scales the result up to fill the space, so
+/// text, icons and spacing grow together and less fits. The tree is the same
+/// at every zoom, so changing it keeps the child's state.
+class XrZoom extends StatelessWidget {
+  const XrZoom({super.key, required this.zoom, required this.child});
+
+  final double zoom;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final size = box.biggest / zoom;
+        return FittedBox(
+          fit: BoxFit.fill,
+          alignment: Alignment.topLeft,
+          child: SizedBox.fromSize(
+            size: size,
+            child: MediaQuery(
+              data: media.copyWith(
+                size: size,
+                padding: media.padding / zoom,
+                viewPadding: media.viewPadding / zoom,
+                viewInsets: media.viewInsets / zoom,
+              ),
+              child: child,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Tells the widgets inside an extra window which window they are in.
+class XrWindowScope extends InheritedWidget {
+  const XrWindowScope({super.key, required this.window, required super.child});
+
+  final XrWindow window;
+
+  /// The window [context] is in, or null in the app window.
+  static XrWindow? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<XrWindowScope>()?.window;
+
+  @override
+  bool updateShouldNotify(XrWindowScope oldWidget) =>
+      oldWidget.window != window;
+}
+
+/// Zoom for the window it sits in: a menu with Larger, Smaller and the
+/// current size. Shows only on Android XR.
+class XrZoomButton extends StatelessWidget {
+  const XrZoomButton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final xr = XrController.shared;
+    if (!xr.available) return const SizedBox.shrink();
+    final window = XrWindowScope.maybeOf(context);
+    return ListenableBuilder(
+      listenable: xr,
+      builder: (context, _) {
+        final zoom = xr.zoomOf(window);
+        final percent = '${(zoom * 100).round()}%';
+        return MenuAnchor(
+          menuChildren: [
+            MenuItemButton(
+              closeOnActivate: false,
+              leadingIcon: const Icon(Icons.add),
+              onPressed: zoom < xrMaxZoom ? () => xr.stepZoom(window, 1) : null,
+              child: const Text('Larger'),
+            ),
+            MenuItemButton(
+              closeOnActivate: false,
+              leadingIcon: const Icon(Icons.remove),
+              onPressed: zoom > xrMinZoom
+                  ? () => xr.stepZoom(window, -1)
+                  : null,
+              child: const Text('Smaller'),
+            ),
+            MenuItemButton(
+              onPressed: zoom == 1 ? null : () => xr.stepZoom(window, 0),
+              child: Text('$percent · reset'),
+            ),
+          ],
+          builder: (context, menu, _) => IconButton(
+            key: const Key('xr-zoom'),
+            tooltip: 'Zoom $percent',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.format_size),
+            onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+          ),
         );
       },
     );
@@ -140,20 +250,26 @@ class _XrWindowHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     height: 44,
-    padding: const EdgeInsets.symmetric(horizontal: 14),
-    alignment: Alignment.centerLeft,
+    padding: const EdgeInsets.only(left: 14, right: 4),
     decoration: const BoxDecoration(
       border: Border(bottom: BorderSide(color: Colors.white12)),
     ),
-    child: Text(
-      title,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: Colors.white,
-        fontSize: 15,
-        fontWeight: FontWeight.w600,
-      ),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        const XrZoomButton(),
+      ],
     ),
   );
 }

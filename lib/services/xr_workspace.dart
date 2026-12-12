@@ -42,10 +42,15 @@ class XrWindow {
     this.serverId,
     this.sessionId,
     this.title,
+    this.zoom = 1,
   });
 
   final XrWindowKind kind;
   Size size;
+
+  /// How much larger than normal the window draws its content: text,
+  /// icons and spacing together. The window itself keeps its size.
+  double zoom;
 
   /// The board a [XrWindowKind.board] window shows.
   String? projectId;
@@ -65,6 +70,7 @@ class XrWindow {
     'width': size.width,
     'height': size.height,
     'projectId': ?projectId,
+    'zoom': zoom,
   };
 
   static XrWindow? fromJson(Object? json) {
@@ -74,13 +80,23 @@ class XrWindow {
     final height = json['height'];
     if (kind == null || width is! num || height is! num) return null;
     final projectId = json['projectId'];
+    final zoom = json['zoom'];
     return XrWindow(
       kind: kind,
       size: Size(width.toDouble(), height.toDouble()),
       projectId: projectId is String ? projectId : null,
+      zoom: zoom is num ? xrClampZoom(zoom.toDouble()) : 1,
     );
   }
 }
+
+const double xrMinZoom = 0.6;
+const double xrMaxZoom = 2.4;
+const double _xrZoomStep = 0.1;
+
+/// [zoom] within [xrMinZoom] and [xrMaxZoom], rounded to a tenth.
+double xrClampZoom(double zoom) =>
+    (zoom.clamp(xrMinZoom, xrMaxZoom) * 10).round() / 10;
 
 /// Where each window sits on the shared canvas, in logical pixels: the app
 /// window at the top left, then the extra windows left to right in rows no
@@ -152,9 +168,31 @@ class XrController extends ChangeNotifier {
   Size? _main;
   final List<XrWindow> _windows = [];
 
-  /// Each kind's last size, and the board's last project, kept across runs
-  /// so a new window opens at the size the user last gave that kind.
+  /// Each kind's last size and zoom, and the board's last project, kept
+  /// across runs so a new window opens the way the user last left that kind.
   final Map<XrWindowKind, XrWindow> _remembered = {};
+
+  double _mainZoom = 1;
+
+  /// The zoom of [window], or of the app window when [window] is null.
+  double zoomOf(XrWindow? window) => window?.zoom ?? _mainZoom;
+
+  /// Makes [window]'s content one step larger (1), smaller (-1), or back to
+  /// normal (0). A null [window] is the app window.
+  void stepZoom(XrWindow? window, int direction) {
+    final current = zoomOf(window);
+    final next = direction == 0
+        ? 1.0
+        : xrClampZoom(current + direction * _xrZoomStep);
+    if (next == current) return;
+    if (window == null) {
+      _mainZoom = next;
+    } else {
+      window.zoom = next;
+    }
+    notifyListeners();
+    _remember();
+  }
 
   bool get available => _available;
   bool get minimized => _minimized;
@@ -226,6 +264,7 @@ class XrController extends ChangeNotifier {
         kind: kind,
         size: saved?.size ?? kind.defaultSize,
         projectId: projectId ?? saved?.projectId,
+        zoom: saved?.zoom ?? 1,
       ),
     );
     await _applyLayout();
@@ -258,6 +297,7 @@ class XrController extends ChangeNotifier {
         serverId: serverId,
         sessionId: sessionId,
         title: title,
+        zoom: _remembered[XrWindowKind.chat]?.zoom ?? 1,
       ),
     );
     await _applyLayout();
@@ -362,6 +402,7 @@ class XrController extends ChangeNotifier {
         kind: window.kind,
         size: window.size,
         projectId: window.projectId,
+        zoom: window.zoom,
       );
     }
     unawaited(_save());
@@ -373,6 +414,7 @@ class XrController extends ChangeNotifier {
       _prefsKey,
       jsonEncode({
         'windows': [for (final w in _remembered.values) w.toJson()],
+        'mainZoom': _mainZoom,
       }),
     );
   }
@@ -388,6 +430,8 @@ class XrController extends ChangeNotifier {
       return;
     }
     if (json is! Map) return;
+    final mainZoom = json['mainZoom'];
+    if (mainZoom is num) _mainZoom = xrClampZoom(mainZoom.toDouble());
     final windows = json['windows'];
     if (windows is List) {
       for (final item in windows) {

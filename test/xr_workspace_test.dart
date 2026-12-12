@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:app/models/message.dart';
 import 'package:app/services/xr_workspace.dart';
 import 'package:app/widgets/xr_host.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Session _session(
@@ -55,12 +56,66 @@ void main() {
       kind: XrWindowKind.board,
       size: const Size(700, 500),
       projectId: 'p1',
+      zoom: 1.4,
     );
     final back = XrWindow.fromJson(window.toJson())!;
     expect(back.kind, XrWindowKind.board);
     expect(back.size, const Size(700, 500));
     expect(back.projectId, 'p1');
+    expect(back.zoom, 1.4);
     expect(XrWindow.fromJson({'kind': 'gone', 'width': 1, 'height': 1}), null);
+  });
+
+  test('zoom stays in range and rounds to a tenth', () {
+    expect(xrClampZoom(1.23), 1.2);
+    expect(xrClampZoom(9), xrMaxZoom);
+    expect(xrClampZoom(0.1), xrMinZoom);
+  });
+
+  testWidgets('a zoomed window lays out smaller and draws it larger', (
+    tester,
+  ) async {
+    Size? laidOut;
+    var taps = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 400,
+            height: 600,
+            child: XrZoom(
+              zoom: 2,
+              child: Builder(
+                builder: (context) {
+                  laidOut = MediaQuery.sizeOf(context);
+                  return Align(
+                    alignment: Alignment.topLeft,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => taps++,
+                      child: const SizedBox(
+                        key: Key('box'),
+                        width: 50,
+                        height: 50,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(laidOut, const Size(200, 300));
+    expect(
+      tester.getBottomRight(find.byKey(const Key('box'))),
+      const Offset(100, 100),
+    );
+    await tester.tapAt(const Offset(90, 90));
+    await tester.pump();
+    expect(taps, 1);
   });
 
   test('the strip grows with sessions up to its row limit', () {
