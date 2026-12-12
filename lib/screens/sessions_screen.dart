@@ -424,6 +424,31 @@ class _SessionsTabState extends State<SessionsTab> {
     );
     if (_openingSessionKey != null) return;
     final provider = context.read<ChatProvider>();
+    // On Windows a session already open in a tab or window comes forward
+    // there.
+    if (sessionId != null && !sdkSession && AppPlatform.isWindows) {
+      final session = provider.sessions
+          .where(
+            (s) =>
+                s.id == sessionId &&
+                (serverId == null ||
+                    serverId.isEmpty ||
+                    s.serverId == serverId),
+          )
+          .firstOrNull;
+      if (session != null) {
+        final workspace = context.read<DesktopWorkspaceController>();
+        final tab = DesktopTab(session.serverId, session.id);
+        if (workspace.popouts.contains(tab)) {
+          unawaited(workspace.popouts.open(tab, title: session.title));
+          return;
+        }
+        if (workspace.tabs.contains(tab)) {
+          workspace.tabs.open(tab);
+          return;
+        }
+      }
+    }
     // The open session is already loaded; resuming it again would clear the
     // chat and refetch its history.
     if (sessionId != null &&
@@ -435,7 +460,7 @@ class _SessionsTabState extends State<SessionsTab> {
       await openConversation(context);
       return;
     }
-    // On Windows a second session opens in a tab beside the open chat.
+    // On Windows another session opens in a new tab.
     if (sessionId != null &&
         !sdkSession &&
         AppPlatform.isWindows &&
@@ -451,14 +476,9 @@ class _SessionsTabState extends State<SessionsTab> {
           .firstOrNull;
       if (session != null &&
           provider.sessionWindowsSupported(session.serverId)) {
-        final workspace = context.read<DesktopWorkspaceController>();
-        final tab = DesktopTab(session.serverId, session.id);
-        // A chat already in its own window comes to the front there.
-        if (workspace.popouts.contains(tab)) {
-          unawaited(workspace.popouts.open(tab, title: session.title));
-        } else {
-          workspace.tabs.open(tab);
-        }
+        context.read<DesktopWorkspaceController>().tabs.open(
+          DesktopTab(session.serverId, session.id),
+        );
         return;
       }
     }
@@ -2567,8 +2587,32 @@ class _SessionsTabState extends State<SessionsTab> {
     );
   }
 
+  /// Whether [session] is open, so its sidebar row is marked: on Windows
+  /// in any tab or window, elsewhere as the open chat.
+  bool _isOpen(ChatProvider provider, Session session) {
+    final isOpenChat =
+        session.id == provider.activeSessionId &&
+        session.serverId == provider.activeSessionServerId;
+    if (!AppPlatform.isWindows) return isOpenChat;
+    final workspace = context.read<DesktopWorkspaceController>();
+    final tab = DesktopTab(session.serverId, session.id);
+    return (isOpenChat && workspace.tabs.hasOpenChat) ||
+        workspace.tabs.contains(tab) ||
+        workspace.popouts.contains(tab);
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (!AppPlatform.isWindows || !widget.sidebar) return _buildList(context);
+    // Open rows follow the tabs and windows.
+    final workspace = context.read<DesktopWorkspaceController>();
+    return ListenableBuilder(
+      listenable: Listenable.merge([workspace.tabs, workspace.popouts]),
+      builder: (context, _) => _buildList(context),
+    );
+  }
+
+  Widget _buildList(BuildContext context) {
     return Selector<ChatProvider, List<Object?>>(
       selector: (context, provider) => [
         provider.activeSessionId,
@@ -4342,10 +4386,7 @@ class _SessionsTabState extends State<SessionsTab> {
     final showRunning = session.running && isAvailable;
     final showBusy = showRunning || openingThisSession;
     final selected = _selectedSessionKeys.contains(_sessionKey(session));
-    final active =
-        widget.sidebar &&
-        session.id == provider.activeSessionId &&
-        session.serverId == provider.activeSessionServerId;
+    final active = widget.sidebar && _isOpen(provider, session);
     compact = compact || widget.sidebar;
     final timeAgo = formatTimeAgo(session.lastActive);
 

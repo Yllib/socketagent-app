@@ -2,20 +2,21 @@ import 'package:app/services/desktop_workspace_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  const open = DesktopTabs.openChat;
   const a = DesktopTab('s', 'a');
   const b = DesktopTab('s', 'b');
   const c = DesktopTab('s', 'c');
 
   test('a new tab opens after the selected one and is selected', () {
     final tabs = DesktopTabs()
-      ..open(a)
-      ..open(b);
-    expect(tabs.tabs, [a, b]);
+      ..openOpenChat()
+      ..open(a);
+    expect(tabs.tabs, [open, a]);
+    expect(tabs.selectedTab, a);
+    tabs.select(0);
+    tabs.open(b);
+    expect(tabs.tabs, [open, b, a]);
     expect(tabs.selectedTab, b);
-    tabs.select(1);
-    tabs.open(c);
-    expect(tabs.tabs, [a, c, b]);
-    expect(tabs.selectedTab, c);
   });
 
   test('opening a tab that is already open selects it', () {
@@ -29,47 +30,59 @@ void main() {
 
   test('closing the selected tab selects the one after it, else before', () {
     final tabs = DesktopTabs()
+      ..openOpenChat()
       ..open(a)
       ..open(b)
-      ..open(c)
-      ..select(2);
-    tabs.close(b);
-    expect(tabs.selectedTab, c);
-    tabs.close(c);
-    expect(tabs.selectedTab, a);
+      ..select(1);
     tabs.close(a);
-    expect(tabs.selected, 0);
+    expect(tabs.selectedTab, b);
+    tabs.close(b);
+    expect(tabs.selectedTab, open);
+    tabs.close(open);
+    expect(tabs.selected, -1);
     expect(tabs.isEmpty, isTrue);
+    expect(tabs.showsOpenChat, isTrue);
   });
 
-  test('a kept session waits in a tab without taking the selection', () {
-    final tabs = DesktopTabs()..open(a);
-    tabs.keep(b);
-    expect(tabs.tabs, [b, a]);
-    expect(tabs.selectedTab, a);
-    tabs.selectMain();
-    tabs.keep(c);
-    expect(tabs.selected, 0);
-  });
-
-  test('Ctrl+Tab wraps through the open chat and every tab', () {
+  test('the open chat is a tab like any other', () {
     final tabs = DesktopTabs()
+      ..openOpenChat()
       ..open(a)
       ..open(b);
-    tabs.cycle(1);
-    expect(tabs.selected, 0);
-    tabs.cycle(-1);
+    expect(tabs.tabs, [open, a, b]);
+    // It moves, and keeps its selection when another tab moves past it.
+    tabs.reorder(0, 2);
+    expect(tabs.tabs, [a, b, open]);
     expect(tabs.selectedTab, b);
+    // Closing it hides it until it opens again, after the selected tab.
+    tabs.close(open);
+    expect(tabs.hasOpenChat, isFalse);
+    tabs.select(0);
+    tabs.openOpenChat();
+    expect(tabs.tabs, [a, open, b]);
+    expect(tabs.selectedTab, open);
   });
 
-  test('reordering keeps the selected tab selected', () {
+  test('a kept session waits just before the open chat, unselected', () {
     final tabs = DesktopTabs()
       ..open(a)
-      ..open(b)
-      ..open(c)
-      ..select(1);
-    tabs.reorder(0, 2);
-    expect(tabs.tabs, [b, c, a]);
+      ..openOpenChat();
+    tabs.keep(b);
+    expect(tabs.tabs, [a, b, open]);
+    expect(tabs.selectedTab, open);
+    tabs.select(0);
+    tabs.keep(c);
+    expect(tabs.tabs, [a, b, c, open]);
+    expect(tabs.selectedTab, a);
+  });
+
+  test('Ctrl+Tab wraps through every tab', () {
+    final tabs = DesktopTabs()
+      ..openOpenChat()
+      ..open(a);
+    tabs.cycle(1);
+    expect(tabs.selectedTab, open);
+    tabs.cycle(-1);
     expect(tabs.selectedTab, a);
   });
 
@@ -77,7 +90,6 @@ void main() {
     final tabs = DesktopTabs()
       ..open(a)
       ..open(b);
-    expect(tabs.tabs, [a, b]);
     tabs.insert(c, 1);
     expect(tabs.tabs, [a, c, b]);
     expect(tabs.selectedTab, c);

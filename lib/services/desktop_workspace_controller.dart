@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
@@ -14,17 +15,17 @@ class DesktopWorkspaceController extends ChangeNotifier {
 
   final _shortcuts = StreamController<DesktopShortcut>.broadcast();
 
-  /// Chats open in tabs beside the open chat.
+  /// The chats open in tabs.
   final tabs = DesktopTabs();
   final popouts = DesktopPopouts();
 
   /// Session shortcuts go to the sidebar, find to the open chat.
   Stream<DesktopShortcut> get shortcuts => _shortcuts.stream;
 
-  /// Shows the open chat, in its tab when tabs are open.
+  /// Shows the open chat in its tab.
   void openConversation() {
     _revision++;
-    tabs.selectMain();
+    tabs.openOpenChat();
     notifyListeners();
   }
 
@@ -57,21 +58,31 @@ class DesktopTab {
   int get hashCode => Object.hash(serverId, sessionId);
 }
 
-/// The desktop chat's tabs. The first tab is always the open chat, the
-/// session ChatProvider has active; [tabs] are the others, each a full chat
-/// bound to its own session. With no other tabs there is no tab strip.
+/// The desktop chat's tabs, in strip order. Every open chat is a tab, the
+/// open chat included: [open] stands for it, wherever it sits. With no tabs
+/// there is no strip, and the open chat shows alone.
 class DesktopTabs extends ChangeNotifier {
+  /// The tab of the open chat, the session ChatProvider has active.
+  static const openChat = DesktopTab('', '');
+
   final List<DesktopTab> _tabs = [];
 
-  /// 0 is the open chat, i + 1 is [tabs][i].
-  int _selected = 0;
+  /// Index into [tabs], or -1 when there are none.
+  int _selected = -1;
 
   List<DesktopTab> get tabs => List.unmodifiable(_tabs);
   int get selected => _selected;
   bool get isEmpty => _tabs.isEmpty;
 
-  /// The selected tab, or null when the open chat is selected.
-  DesktopTab? get selectedTab => _selected == 0 ? null : _tabs[_selected - 1];
+  /// Whether the open chat has a tab. Once it is closed it stays hidden
+  /// until it is opened again.
+  bool get hasOpenChat => _tabs.contains(openChat);
+
+  /// The selected tab, or null when there are none.
+  DesktopTab? get selectedTab => _selected < 0 ? null : _tabs[_selected];
+
+  /// Whether the open chat is the one showing.
+  bool get showsOpenChat => _selected < 0 || _tabs[_selected] == openChat;
 
   bool contains(DesktopTab tab) => _tabs.contains(tab);
 
@@ -79,26 +90,31 @@ class DesktopTabs extends ChangeNotifier {
   void open(DesktopTab tab) {
     var index = _tabs.indexOf(tab);
     if (index < 0) {
-      index = _selected;
+      index = _selected + 1;
       _tabs.insert(index, tab);
     }
-    _selected = index + 1;
+    _selected = index;
     notifyListeners();
   }
 
-  /// Keeps [tab] in a tab without selecting it: the open chat moved on to
-  /// another session, and this one should stay a tab away.
+  /// Shows the open chat, giving it a tab after the selected one if it has
+  /// none.
+  void openOpenChat() => open(openChat);
+
+  /// Keeps [tab] in a tab just before the open chat's, without selecting
+  /// it: the open chat moved on to another session, and this one should
+  /// stay a tab away.
   void keep(DesktopTab tab) {
     if (_tabs.contains(tab)) return;
-    _tabs.insert(0, tab);
-    if (_selected > 0) _selected++;
+    final at = math.max(0, _tabs.indexOf(openChat));
+    _tabs.insert(at, tab);
+    if (_selected >= at) _selected++;
     notifyListeners();
   }
 
-  void selectMain() => select(0);
-
   void select(int index) {
-    final next = index.clamp(0, _tabs.length);
+    if (_tabs.isEmpty) return;
+    final next = index.clamp(0, _tabs.length - 1);
     if (next == _selected) return;
     _selected = next;
     notifyListeners();
@@ -106,16 +122,17 @@ class DesktopTabs extends ChangeNotifier {
 
   /// Selects the next tab (1) or the previous one (-1), wrapping around.
   void cycle(int direction) {
-    if (_tabs.isEmpty) return;
-    final count = _tabs.length + 1;
-    select((_selected + direction) % count);
+    if (_tabs.length < 2) return;
+    select((_selected + direction) % _tabs.length);
   }
 
+  /// Closes [tab]. Closing the selected tab selects the one after it, or
+  /// the one before when it was last.
   void close(DesktopTab tab) {
     final index = _tabs.indexOf(tab);
     if (index < 0) return;
     _tabs.removeAt(index);
-    if (_selected > index + 1 || _selected > _tabs.length) _selected--;
+    if (_selected > index || _selected >= _tabs.length) _selected--;
     notifyListeners();
   }
 
@@ -129,7 +146,7 @@ class DesktopTabs extends ChangeNotifier {
     } else {
       _tabs.insert(at, tab);
     }
-    _selected = _tabs.indexOf(tab) + 1;
+    _selected = _tabs.indexOf(tab);
     notifyListeners();
   }
 
@@ -139,7 +156,7 @@ class DesktopTabs extends ChangeNotifier {
     final selected = selectedTab;
     final tab = _tabs.removeAt(from);
     _tabs.insert(to.clamp(0, _tabs.length), tab);
-    if (selected != null) _selected = _tabs.indexOf(selected) + 1;
+    if (selected != null) _selected = _tabs.indexOf(selected);
     notifyListeners();
   }
 }

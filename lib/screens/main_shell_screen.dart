@@ -299,7 +299,7 @@ class MainShellScreenState extends State<MainShellScreen>
         tabs.close(tab);
       case DesktopShortcut.nextSession || DesktopShortcut.previousSession
           when _currentIndex == sessionsIndex &&
-              !_desktopController!.tabs.isEmpty:
+              _desktopController!.tabs.tabs.length > 1:
         // With tabs open, Ctrl+Tab moves between them.
         _desktopController!.tabs.cycle(
           shortcut == DesktopShortcut.nextSession ? 1 : -1,

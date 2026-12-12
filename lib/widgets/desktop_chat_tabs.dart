@@ -9,12 +9,14 @@ import '../services/desktop_popouts.dart';
 import '../services/desktop_workspace_controller.dart';
 import 'session_window.dart';
 
-/// The desktop chat pane: the open chat, plus any sessions open in tabs
-/// beside it. The tab strip appears once a second session is open, and each
-/// tab is a full chat that keeps running while another tab is shown.
+/// The desktop chat pane: every open chat in a tab of its own, each a full
+/// chat that keeps running while another tab is shown.
 ///
-/// When the open chat moves to another session (a new chat, a notification)
-/// the session it showed stays open in a tab.
+/// One tab is the open chat, the session ChatProvider has active (see
+/// [DesktopTabs.openChat]); the rest are [SessionWindow]s. They look and act
+/// the same. When the open chat moves to another session (a new chat, a
+/// notification) the session it showed stays open in a tab. Closing the open
+/// chat's tab hides it, and closing the last tab leaves a new chat.
 class DesktopChatTabs extends StatefulWidget {
   const DesktopChatTabs({
     super.key,
@@ -43,6 +45,7 @@ class _DesktopChatTabsState extends State<DesktopChatTabs>
   late final ChatProvider _provider;
   final _stripKey = GlobalKey<_TabStripState>();
   DesktopTab? _main;
+  bool _listening = false;
 
   @override
   void initState() {
@@ -51,11 +54,20 @@ class _DesktopChatTabsState extends State<DesktopChatTabs>
     _main = _openChat();
     _provider.addListener(_onProviderChanged);
     widget.popouts.dockTarget = this;
+    // After the first frame, so the tab strip's listeners aren't told about
+    // a change while they build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_main != null) widget.tabs.openOpenChat();
+      widget.tabs.addListener(_onTabsChanged);
+      _listening = true;
+    });
   }
 
   @override
   void dispose() {
     _provider.removeListener(_onProviderChanged);
+    if (_listening) widget.tabs.removeListener(_onTabsChanged);
     if (identical(widget.popouts.dockTarget, this)) {
       widget.popouts.dockTarget = null;
     }
@@ -93,11 +105,24 @@ class _DesktopChatTabsState extends State<DesktopChatTabs>
     final tabs = widget.tabs;
     // The open chat shows it now, so it needs no tab of its own.
     if (next != null) tabs.close(next);
+    // A closed open chat stays closed until a session opens in it.
+    if (!tabs.hasOpenChat) {
+      if (next != null) tabs.openOpenChat();
+      return;
+    }
     if (previous != null &&
         !widget.popouts.contains(previous) &&
         _provider.sessionWindowsSupported(previous.serverId)) {
       tabs.keep(previous);
     }
+  }
+
+  /// With every tab closed, the open chat, hidden since its tab closed,
+  /// lets go of its session and becomes a new chat.
+  void _onTabsChanged() {
+    final main = _main;
+    if (!widget.tabs.isEmpty || main == null) return;
+    _provider.createNewSession(serverId: main.serverId);
   }
 
   @override
@@ -106,11 +131,18 @@ class _DesktopChatTabsState extends State<DesktopChatTabs>
     return ListenableBuilder(
       listenable: Listenable.merge([tabs, widget.popouts.dockHover]),
       builder: (context, _) {
-        final selected = tabs.selectedTab;
+        final entries = tabs.tabs;
         // The strip also shows while a window hovers to dock, so the spot
         // it will take is visible.
         final showStrip =
             !tabs.isEmpty || widget.popouts.dockHover.value != null;
+        Widget openChat() => HomeScreen(
+          key: const ValueKey('open-chat'),
+          embedded: true,
+          visible: widget.visible && tabs.showsOpenChat,
+          sidebarVisible: widget.sidebarVisible,
+          onToggleSidebar: widget.onToggleSidebar,
+        );
         return Column(
           children: [
             // Always in the tree, so the chats below keep their state when
@@ -121,25 +153,24 @@ class _DesktopChatTabsState extends State<DesktopChatTabs>
               const SizedBox.shrink(),
             Expanded(
               child: IndexedStack(
-                index: tabs.selected,
+                // With no tab selected, the open chat after the tabs shows.
+                index: tabs.selected < 0 ? entries.length : tabs.selected,
                 children: [
-                  HomeScreen(
-                    key: const ValueKey('open-chat'),
-                    embedded: true,
-                    visible: widget.visible && selected == null,
-                    sidebarVisible: widget.sidebarVisible,
-                    onToggleSidebar: widget.onToggleSidebar,
-                  ),
-                  for (final tab in tabs.tabs)
-                    SessionWindow(
-                      key: ValueKey(tab),
-                      serverId: tab.serverId,
-                      sessionId: tab.sessionId,
-                      embedded: true,
-                      visible: widget.visible && selected == tab,
-                      sidebarVisible: widget.sidebarVisible,
-                      onToggleSidebar: widget.onToggleSidebar,
-                    ),
+                  for (final tab in entries)
+                    if (tab == DesktopTabs.openChat)
+                      openChat()
+                    else
+                      SessionWindow(
+                        key: ValueKey(tab),
+                        serverId: tab.serverId,
+                        sessionId: tab.sessionId,
+                        embedded: true,
+                        visible: widget.visible && tabs.selectedTab == tab,
+                        sidebarVisible: widget.sidebarVisible,
+                        onToggleSidebar: widget.onToggleSidebar,
+                      ),
+                  // Kept in the tree while its tab is closed.
+                  if (!tabs.hasOpenChat) openChat(),
                 ],
               ),
             ),
@@ -230,9 +261,11 @@ class _TabStripState extends State<_TabStrip> {
     String title, {
     bool drag = false,
   }) async {
+    final target = _sessionOf(context.read<ChatProvider>(), tab);
+    if (target == null) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     _tabs.close(tab);
-    if (await widget.popouts.open(tab, title: title, drag: drag)) return;
+    if (await widget.popouts.open(target, title: title, drag: drag)) return;
     _tabs.open(tab);
     messenger?.showSnackBar(
       const SnackBar(content: Text("Couldn't open a new window for this chat")),
@@ -245,10 +278,6 @@ class _TabStripState extends State<_TabStrip> {
     Session? find(String serverId, String id) => provider.sessions
         .where((s) => s.id == id && s.serverId == serverId)
         .firstOrNull;
-    final openId = provider.activeSessionId;
-    final openSession = openId == null || openId.isEmpty
-        ? null
-        : find(provider.activeSessionServerId ?? '', openId);
     final tabs = _tabs.tabs;
     _keys.removeWhere((tab, _) => !tabs.contains(tab));
     final accent = Theme.of(context).colorScheme.primary;
@@ -271,29 +300,17 @@ class _TabStripState extends State<_TabStrip> {
                 color: hover == index ? accent : Colors.transparent,
               ),
             );
-            return Row(
-              children: [
-                _Tab(
-                  title: _title(openSession, fallback: 'New chat'),
-                  running: openSession?.running ?? false,
-                  selected: _tabs.selected == 0,
-                  onSelect: _tabs.selectMain,
-                ),
-                Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (final (i, tab) in tabs.indexed) ...[
-                          marker(i),
-                          _tabFor(context, tab, i, find),
-                        ],
-                        marker(tabs.length),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
+            return SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final (i, tab) in tabs.indexed) ...[
+                    marker(i),
+                    _tabFor(context, provider, tab, i, find),
+                  ],
+                  marker(tabs.length),
+                ],
+              ),
             );
           },
         ),
@@ -301,24 +318,41 @@ class _TabStripState extends State<_TabStrip> {
     );
   }
 
+  /// The session [tab] shows: its own, or the open chat's for
+  /// [DesktopTabs.openChat]. Null for a new chat that has none yet.
+  static DesktopTab? _sessionOf(ChatProvider provider, DesktopTab tab) {
+    if (tab != DesktopTabs.openChat) return tab;
+    final id = provider.activeSessionId;
+    final serverId = provider.activeSessionServerId;
+    if (id == null || id.isEmpty || serverId == null) return null;
+    return DesktopTab(serverId, id);
+  }
+
   Widget _tabFor(
     BuildContext context,
+    ChatProvider provider,
     DesktopTab tab,
     int index,
     Session? Function(String serverId, String id) find,
   ) {
-    final session = find(tab.serverId, tab.sessionId);
-    final title = _title(session, fallback: 'Chat');
+    final target = _sessionOf(provider, tab);
+    final session = target == null
+        ? null
+        : find(target.serverId, target.sessionId);
+    final title = _title(
+      session,
+      fallback: target == null ? 'New chat' : 'Chat',
+    );
     _titles[tab] = title;
     return Listener(
       key: _keyFor(tab),
       onPointerDown: (event) => _onDown(tab, event),
       child: _Tab(
         title: title,
-        onPopOut: () => _popOut(tab, title),
+        onPopOut: target == null ? null : () => _popOut(tab, title),
         running: session?.running ?? false,
-        selected: _tabs.selected == index + 1,
-        onSelect: () => _tabs.select(index + 1),
+        selected: _tabs.selected == index,
+        onSelect: () => _tabs.select(index),
         onClose: () => _tabs.close(tab),
       ),
     );
@@ -331,7 +365,7 @@ class _TabStripState extends State<_TabStrip> {
 }
 
 /// One tab: a dot while the session works, its title, and a close button.
-/// The open chat's tab has no close button. Middle-click closes too.
+/// Middle-click closes too.
 class _Tab extends StatelessWidget {
   const _Tab({
     required this.title,
