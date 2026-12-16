@@ -1,7 +1,7 @@
 # The SocketAgent web app: build/web from build-app.sh --web, served as
 # static files. build-web-app.sh --deploy builds this on the production
 # server with build/web copied in as site/.
-FROM nginx:1.27-alpine
+FROM nginx:1.30-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY site/ /usr/share/nginx/html/
 ARG REVISION=unknown
