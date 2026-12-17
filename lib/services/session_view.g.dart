@@ -1932,6 +1932,9 @@ class SessionView implements ChatProvider {
   void makeSessionPermanent(String sessionId, {String? serverId}) =>
       _in(() => _provider.makeSessionPermanent(sessionId, serverId: serverId));
   @override
+  void detachSession(String sessionId, {String? serverId}) =>
+      _in(() => _provider.detachSession(sessionId, serverId: serverId));
+  @override
   void renameSession(String sessionId, String title) =>
       _in(() => _provider.renameSession(sessionId, title));
   @override

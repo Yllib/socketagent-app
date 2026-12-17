@@ -20579,6 +20579,17 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  /// Moves a session out from under the agent that started it. The server
+  /// makes it a normal, permanent chat and sends the list again.
+  void detachSession(String sessionId, {String? serverId}) {
+    final msg = {'type': 'detach_session', 'sessionId': sessionId};
+    if (serverId != null && serverId.isNotEmpty) {
+      _connMgr.sendToServer(serverId, msg);
+    } else {
+      _ws.send(msg);
+    }
+  }
+
   void renameSession(String sessionId, String title) {
     // Optimistically update local state
     final idx = _sessions.indexWhere((s) => s.id == sessionId);

@@ -53,6 +53,7 @@ enum _SessionMenuAction {
   rename,
   select,
   makePermanent,
+  detach,
   fork,
   teleport,
   scheduleTask,
@@ -3103,6 +3104,13 @@ class _SessionsTabState extends State<SessionsTab> {
                   : 'Fleeting. Deleted in ${formatTimeLeft(session.expiresAt!.difference(DateTime.now()))}',
               icon: Icons.timer_off_outlined,
             ),
+          if (session.delegatedBySessionId?.isNotEmpty ?? false)
+            const AdaptiveSheetAction(
+              value: _SessionMenuAction.detach,
+              label: 'Move out from under agent',
+              subtitle: 'Its questions come to you',
+              icon: Icons.move_up,
+            ),
         ]),
         AdaptiveSheetSection([
           if (session.backend != 'gemini')
@@ -3181,6 +3189,8 @@ class _SessionsTabState extends State<SessionsTab> {
         _enterSelection(session);
       case _SessionMenuAction.makePermanent:
         provider.makeSessionPermanent(session.id, serverId: session.serverId);
+      case _SessionMenuAction.detach:
+        provider.detachSession(session.id, serverId: session.serverId);
       case _SessionMenuAction.fork:
         await _forkSession(context, session);
       case _SessionMenuAction.teleport:
