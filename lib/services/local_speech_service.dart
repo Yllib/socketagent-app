@@ -37,7 +37,7 @@ class LocalSpeechService implements SpeechInput {
     if (!AppPlatform.isAndroid && settings.model.isMoonshine) {
       settings = settings.copyWith(model: AsrModel.zipformer);
     }
-    if (!AppPlatform.isWindows && settings.model == AsrModel.nemotron) {
+    if (!AppPlatform.isDesktop && settings.model == AsrModel.nemotron) {
       settings = settings.copyWith(model: AsrModel.zipformer);
     }
     manager.selectedModel = settings.model;

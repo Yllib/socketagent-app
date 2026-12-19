@@ -7,8 +7,8 @@ import 'package:pasteboard/pasteboard.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:app/platform/app_platform.dart';
 
-/// Paths to attach when Ctrl+V is pressed in the desktop composer: files
-/// and folders copied in Explorer, or a copied image saved as a PNG. Returns
+/// Paths to attach when pasting into the desktop composer. Files and
+/// folders keep their paths and copied images are saved as PNGs. Returns
 /// an empty list when the clipboard holds text, so the composer pastes it as
 /// usual. Text wins over an image because Word and Excel copy both. Throws
 /// when a copied image cannot be converted.
@@ -19,7 +19,10 @@ Future<List<String>> clipboardAttachmentPaths() async {
   if (text?.text?.isNotEmpty ?? false) return const [];
   final bitmap = await Pasteboard.image;
   if (bitmap == null) return const [];
-  final png = await compute(pngFromClipboardBitmap, bitmap);
+  // The Mac pasteboard already returns PNG.
+  final png = AppPlatform.isMacOS
+      ? bitmap
+      : await compute(pngFromClipboardBitmap, bitmap);
   if (png == null) {
     throw const FormatException('The copied image is not a readable bitmap');
   }

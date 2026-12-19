@@ -295,7 +295,7 @@ Future<void> openConversation(
   BuildContext context, {
   bool autoStartVoice = false,
 }) async {
-  if (AppPlatform.isWindows) {
+  if (AppPlatform.isDesktop) {
     context.read<DesktopWorkspaceController>().openConversation();
     Navigator.of(context).popUntil((route) => route.isFirst);
     return;
@@ -536,7 +536,7 @@ class _ChatScreenState extends State<_ChatScreen> {
     });
     final provider = context.read<ChatProvider>();
     _lifecycleProvider = provider;
-    if (AppPlatform.isWindows) {
+    if (AppPlatform.isDesktop) {
       _findShortcutSub = context
           .read<DesktopWorkspaceController>()
           .shortcuts
@@ -887,7 +887,7 @@ class _ChatScreenState extends State<_ChatScreen> {
   }
 
   /// Photos, files, a secure value, or a browser. A popup at the button on
-  /// Windows, a bottom sheet on phones.
+  /// desktop, a bottom sheet on phones.
   Future<void> _showAttachmentMenu(
     ChatProvider provider, {
     Rect? anchor,
@@ -1148,7 +1148,7 @@ class _ChatScreenState extends State<_ChatScreen> {
   }
 
   Widget _conversationLayout(Widget child) =>
-      AppPlatform.isWindows ? DesktopConversationWidth(child: child) : child;
+      AppPlatform.isDesktop ? DesktopConversationWidth(child: child) : child;
 
   /// Opens the find bar, or selects its query when it is already open.
   void openFind() {
@@ -1252,10 +1252,9 @@ class _ChatScreenState extends State<_ChatScreen> {
     );
   }
 
-  /// On Windows, files dragged from Explorer onto the chat attach to the
-  /// composer. Folders are skipped; only files can be uploaded.
+  /// Files dropped onto the chat attach to the composer. Skip folders.
   Widget _fileDropTarget(ChatProvider provider, Widget child) {
-    if (!AppPlatform.isWindows) return child;
+    if (!AppPlatform.isDesktop) return child;
     return DropTarget(
       enable: widget.visible,
       onDragEntered: (_) => setState(() => _fileDragOver = true),
@@ -3631,7 +3630,7 @@ class _ChatScreenState extends State<_ChatScreen> {
                                       as RenderBox;
                               _showAttachmentMenu(
                                 provider,
-                                anchor: AppPlatform.isWindows
+                                anchor: AppPlatform.isDesktop
                                     ? box.localToGlobal(Offset.zero) & box.size
                                     : null,
                               );

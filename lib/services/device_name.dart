@@ -11,6 +11,10 @@ Future<String> localDeviceName() async {
       if (info.name.trim().isNotEmpty) return info.name.trim();
       return '${info.manufacturer} ${info.model}'.trim();
     }
+    if (AppPlatform.isMacOS) {
+      final name = (await DeviceInfoPlugin().macOsInfo).computerName;
+      if (name.trim().isNotEmpty) return name.trim();
+    }
     if (AppPlatform.isWindows) {
       final name = (await DeviceInfoPlugin().windowsInfo).computerName;
       if (name.trim().isNotEmpty) return name.trim();

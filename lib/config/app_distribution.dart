@@ -1,4 +1,4 @@
-enum AppDistribution { direct, play, windows, ios, web }
+enum AppDistribution { direct, play, windows, macos, ios, web }
 
 abstract final class AppBuild {
   static const distributionName = String.fromEnvironment(
@@ -10,6 +10,8 @@ abstract final class AppBuild {
       ? AppDistribution.web
       : distributionName == 'windows'
       ? AppDistribution.windows
+      : distributionName == 'macos'
+      ? AppDistribution.macos
       : distributionName == 'ios'
       ? AppDistribution.ios
       : distributionName == 'play'

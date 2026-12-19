@@ -457,7 +457,7 @@ class _SettingsV2ScreenState extends State<SettingsV2Screen> {
                     title: 'Chat & Display',
                     children: [
                       const _AppearanceTile(),
-                      if (AppPlatform.isWindows) const _TextSizeTile(),
+                      if (AppPlatform.isDesktop) const _TextSizeTile(),
                       SwitchListTile(
                         secondary: const Icon(Icons.view_stream_outlined),
                         title: const Text('Condensed Tool Usage'),
@@ -1203,7 +1203,11 @@ class _TextSizeTile extends StatelessWidget {
     builder: (context, scale, _) => ListTile(
       leading: const Icon(Icons.format_size),
       title: const Text('Text size'),
-      subtitle: const Text('Ctrl+= and Ctrl+-, Ctrl+0 resets'),
+      subtitle: Text(
+        AppPlatform.isMacOS
+            ? 'Cmd+= and Cmd+-, Cmd+0 resets'
+            : 'Ctrl+= and Ctrl+-, Ctrl+0 resets',
+      ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

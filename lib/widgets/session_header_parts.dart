@@ -333,7 +333,7 @@ class ContextMeterIndicator extends StatelessWidget {
     final muted = Theme.of(context).colorScheme.onSurface.withAlpha(150);
     final color = meter == null ? muted : contextMeterColor(context, meter);
     final percent = meter == null ? null : (meter.fill * 100).round();
-    final detail = AppPlatform.isWindows
+    final detail = AppPlatform.isDesktop
         ? 'Click for details'
         : 'Tap for details';
     return Tooltip(

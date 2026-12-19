@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../models/html_plan.dart';
+import '../platform/web_view.dart';
 import '../services/html_plan_export_service.dart';
 import 'html_plan_revision_screen.dart';
 
@@ -115,9 +116,8 @@ class HtmlPlanWebViewState extends State<HtmlPlanWebView> {
   @override
   void initState() {
     super.initState();
-    _controller = WebViewController()
+    _controller = webViewWithBackground(Colors.white)
       ..setJavaScriptMode(JavaScriptMode.disabled)
-      ..setBackgroundColor(Colors.white)
       ..setNavigationDelegate(
         NavigationDelegate(
           onNavigationRequest: (request) {

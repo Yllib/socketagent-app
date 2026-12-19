@@ -203,7 +203,7 @@ class _ShareSheetState extends State<_ShareSheet> {
                 ),
               ),
             const Divider(height: 1),
-            if (!AppPlatform.isWindows)
+            if (!AppPlatform.isDesktop)
               ListTile(
                 enabled: hasContent,
                 leading: const Icon(Icons.qr_code_scanner),

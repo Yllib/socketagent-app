@@ -987,7 +987,7 @@ class _ComputerInstallScreenState extends State<ComputerInstallScreen> {
             Text('Web app', style: heading),
             const SizedBox(height: 8),
             _webAppAction(theme),
-            if (!AppPlatform.isWindows) ...[
+            if (!AppPlatform.isDesktop) ...[
               const SizedBox(height: 28),
               Text('Windows desktop app', style: heading),
               const SizedBox(height: 8),

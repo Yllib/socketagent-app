@@ -289,7 +289,7 @@ class _SpeechRecognitionControlsState extends State<SpeechRecognitionControls> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (final model in AsrModel.values.where(
-          (model) => model != AsrModel.nemotron || AppPlatform.isWindows,
+          (model) => model != AsrModel.nemotron || AppPlatform.isDesktop,
         )) ...[
           ListTile(
             contentPadding: EdgeInsets.zero,

@@ -378,13 +378,13 @@ class MessageBubble extends StatelessWidget {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(notice)));
   }
 
-  /// Message actions in the Windows right-click menu, after the text
+  /// Message actions in the desktop right-click menu, after the text
   /// selection items. Phones reach the same actions by long press.
   List<ContextMenuButtonItem> _desktopMenuItems(
     BuildContext context,
     bool hasRewind,
   ) {
-    if (!AppPlatform.isWindows || message.textContent.trim().isEmpty) {
+    if (!AppPlatform.isDesktop || message.textContent.trim().isEmpty) {
       return const [];
     }
     ContextMenuButtonItem item(String label, VoidCallback action) =>

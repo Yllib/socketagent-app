@@ -69,7 +69,7 @@ class MainShellScreenState extends State<MainShellScreen>
     super.initState();
     _currentIndex = widget.initialIndex.clamp(0, settingsIndex).toInt();
     WidgetsBinding.instance.addObserver(this);
-    if (AppPlatform.isWindows) {
+    if (AppPlatform.isDesktop) {
       HardwareKeyboard.instance.addHandler(_handleDesktopShortcut);
     }
     _updateService.addListener(_onUpdateChange);
@@ -205,7 +205,7 @@ class MainShellScreenState extends State<MainShellScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (AppPlatform.isWindows && _desktopController == null) {
+    if (AppPlatform.isDesktop && _desktopController == null) {
       _desktopController = context.read<DesktopWorkspaceController>();
       _desktopController!.addListener(_openDesktopConversation);
     }
@@ -259,7 +259,9 @@ class MainShellScreenState extends State<MainShellScreen>
     final keyboard = HardwareKeyboard.instance;
     final shortcut = desktopShortcutFor(
       event.logicalKey,
-      control: keyboard.isControlPressed,
+      control:
+          keyboard.isControlPressed ||
+          (AppPlatform.isMacOS && keyboard.isMetaPressed),
       shift: keyboard.isShiftPressed,
       alt: keyboard.isAltPressed,
     );
@@ -307,12 +309,12 @@ class MainShellScreenState extends State<MainShellScreen>
 
   @override
   void didPushNext() {
-    if (AppPlatform.isWindows) setState(() => _desktopRouteVisible = false);
+    if (AppPlatform.isDesktop) setState(() => _desktopRouteVisible = false);
   }
 
   @override
   void didPopNext() {
-    if (AppPlatform.isWindows) setState(() => _desktopRouteVisible = true);
+    if (AppPlatform.isDesktop) setState(() => _desktopRouteVisible = true);
     // Returning from HomeScreen — refresh sessions
     context.read<ChatProvider>().requestSessionList();
   }
@@ -462,7 +464,7 @@ class MainShellScreenState extends State<MainShellScreen>
       child: Scaffold(
         body: Row(
           children: [
-            if (AppPlatform.isWindows) ...[
+            if (AppPlatform.isDesktop) ...[
               Selector<ChatProvider, int>(
                 selector: (_, provider) => provider.unreadScheduledTaskCount,
                 builder: (context, unreadTasks, _) => NavigationRail(
@@ -507,7 +509,7 @@ class MainShellScreenState extends State<MainShellScreen>
                 children: [
                   // The desktop tab holds the open chat beside the sidebar,
                   // so it keeps listening while covered.
-                  if (AppPlatform.isWindows)
+                  if (AppPlatform.isDesktop)
                     _desktopSessions()
                   else
                     const PauseWhileHidden<ChatProvider>(child: SessionsTab()),
@@ -521,7 +523,7 @@ class MainShellScreenState extends State<MainShellScreen>
             ),
           ],
         ),
-        bottomNavigationBar: AppPlatform.isWindows
+        bottomNavigationBar: AppPlatform.isDesktop
             ? null
             : Selector<ChatProvider, int>(
                 selector: (_, provider) => provider.unreadScheduledTaskCount,

@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../platform/web_view.dart';
+
 /// A page that shows [svg] as an `<img>`, fitted to the window on black.
 /// As an image the SVG cannot run scripts or load anything external.
 String svgViewerDocument(String svg) {
@@ -36,9 +38,8 @@ class SvgViewerScreen extends StatefulWidget {
 }
 
 class _SvgViewerScreenState extends State<SvgViewerScreen> {
-  late final WebViewController _controller = WebViewController()
+  late final WebViewController _controller = webViewWithBackground(Colors.black)
     ..setJavaScriptMode(JavaScriptMode.disabled)
-    ..setBackgroundColor(Colors.black)
     ..enableZoom(true)
     ..loadHtmlString(svgViewerDocument(widget.svg));
 

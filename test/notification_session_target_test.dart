@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:app/platform/app_platform.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:app/models/message.dart';
 import 'package:app/models/notification_navigation.dart';
@@ -61,7 +62,7 @@ void main() {
     },
   );
   test(
-    'Windows suppresses ongoing notifications; Android summaries open sessions',
+    'Desktop suppresses progress and Android summaries open sessions',
     () async {
       FlutterLocalNotificationsPlatform.instance =
           AndroidFlutterLocalNotificationsPlugin();
@@ -82,7 +83,7 @@ void main() {
             .setMockMethodCallHandler(channel, null),
       );
       await NotificationService().syncActiveSessionSummary(2);
-      if (Platform.isWindows) {
+      if (AppPlatform.isDesktop) {
         expect(shown, isNull);
         await NotificationService().showOngoingProgress(
           id: 123,

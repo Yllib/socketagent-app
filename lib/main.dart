@@ -66,8 +66,8 @@ Future<Widget> _initializeApp() async {
   await _verifyDistribution();
   if (AppPlatform.isWindows) {
     await DesktopWindowService.instance.initialize();
-    await DesktopTextScale.load();
   }
+  if (AppPlatform.isDesktop) await DesktopTextScale.load();
   if (AppPlatform.isAndroid) {
     await FirebaseProjectConfigurationService.instance.initialize();
   }
@@ -101,6 +101,14 @@ Future<void> _verifyDistribution() async {
   if (AppPlatform.isWindows) {
     if (AppBuild.distribution != AppDistribution.windows) {
       throw StateError('Build Windows with build-app.sh --windows.');
+    }
+    return;
+  }
+  if (AppPlatform.isMacOS) {
+    if (AppBuild.distribution != AppDistribution.macos) {
+      throw StateError(
+        'Build macOS with --dart-define=SOCKETAGENT_DISTRIBUTION=macos.',
+      );
     }
     return;
   }
@@ -144,7 +152,7 @@ class ClaudeAssistantApp extends StatelessWidget {
       ],
       child: Consumer<ThemeModeController>(
         builder: (context, themeMode, _) => MaterialApp(
-          title: AppPlatform.isWindows ? 'SocketAgent Desktop' : 'SocketAgent',
+          title: AppPlatform.isDesktop ? 'SocketAgent Desktop' : 'SocketAgent',
           builder: (context, child) {
             // Status and navigation bar icons follow the theme on screens
             // without an AppBar; an AppBar's own style still wins at the top.
@@ -179,22 +187,20 @@ class ClaudeAssistantApp extends StatelessWidget {
                 child: body,
               );
             }
+            if (!AppPlatform.isDesktop) return XrHost(child: body);
+            final scaled = ValueListenableBuilder<double>(
+              valueListenable: DesktopTextScale.value,
+              builder: (context, scale, body) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(scale)),
+                child: body!,
+              ),
+              child: body,
+            );
             return AppPlatform.isWindows
-                ? Overlay.wrap(
-                    child: DesktopWindowFrame(
-                      child: ValueListenableBuilder<double>(
-                        valueListenable: DesktopTextScale.value,
-                        builder: (context, scale, body) => MediaQuery(
-                          data: MediaQuery.of(
-                            context,
-                          ).copyWith(textScaler: TextScaler.linear(scale)),
-                          child: body!,
-                        ),
-                        child: body,
-                      ),
-                    ),
-                  )
-                : XrHost(child: body);
+                ? Overlay.wrap(child: DesktopWindowFrame(child: scaled))
+                : scaled;
           },
           debugShowCheckedModeBanner: false,
           navigatorKey: appNavigatorKey,
@@ -221,7 +227,7 @@ class _AppLauncherState extends State<AppLauncher>
   static const _channel = MethodChannel('com.socketagent.app/intent');
   bool _checked = false;
   int _navigationIntentVersion = 0;
-  bool _splashDone = AppPlatform.isWindows;
+  bool _splashDone = AppPlatform.isDesktop;
   late final AnimationController _fadeController;
   final GlobalKey<MainShellScreenState> _mainShellKey = GlobalKey();
   NotificationParentDestination _mainShellDestination =
@@ -236,7 +242,7 @@ class _AppLauncherState extends State<AppLauncher>
     );
     NotificationService.onNotificationTap = _handleNotificationPayload;
     PushNotificationService.onNotificationTap = _handleNotificationPayload;
-    _setupAssistListener();
+    if (AppPlatform.isAndroid) _setupAssistListener();
     _checkLaunchIntent();
   }
 
@@ -268,12 +274,17 @@ class _AppLauncherState extends State<AppLauncher>
     final intentVersion = _navigationIntentVersion;
     bool launchedFromAssist = false;
     String? deepLink;
-    try {
-      final result = await _channel.invokeMethod<bool>('isAssistIntent');
-      launchedFromAssist = result ?? false;
-      deepLink = await _channel.invokeMethod<String>('takeDeepLink');
-    } catch (_) {
-      // Method channel not available — normal launch
+    if (AppPlatform.isAndroid) {
+      try {
+        final result = await _channel.invokeMethod<bool>('isAssistIntent');
+        launchedFromAssist = result ?? false;
+        deepLink = await _channel.invokeMethod<String>('takeDeepLink');
+      } catch (_) {
+        // Method channel not available — normal launch
+      }
+    } else {
+      // Handle launch notifications after the navigator is ready.
+      await WidgetsBinding.instance.endOfFrame;
     }
 
     if (!mounted) return;
@@ -297,7 +308,7 @@ class _AppLauncherState extends State<AppLauncher>
     setState(() => _checked = true);
 
     // Wait for connection + session list before dismissing splash
-    if (!AppPlatform.isWindows) _waitForReady(provider);
+    if (!AppPlatform.isDesktop) _waitForReady(provider);
   }
 
   bool _handleSessionDeepLink(String? value) {
@@ -619,7 +630,7 @@ class _AppLauncherState extends State<AppLauncher>
 
   void _navigateToNotificationSession() {
     if (!mounted) return;
-    if (AppPlatform.isWindows || XrController.shared.available) {
+    if (AppPlatform.isDesktop || XrController.shared.available) {
       openConversation(context);
       return;
     }
@@ -680,7 +691,7 @@ class _AppLauncherState extends State<AppLauncher>
             ),
             const SizedBox(height: 20),
             Text(
-              AppPlatform.isWindows ? 'SocketAgent Desktop' : 'SocketAgent',
+              AppPlatform.isDesktop ? 'SocketAgent Desktop' : 'SocketAgent',
               style: TextStyle(
                 fontSize: 22,
                 fontWeight: FontWeight.w600,

@@ -358,10 +358,10 @@ class ConnectionManager {
     }
   }
 
-  /// Re-picks routes whenever the phone changes networks. Called once from
+  /// Re-picks routes whenever the device changes networks. Called once from
   /// main(), so host tests, which have no connectivity plugin, never start it.
   void watchNetworkChanges() {
-    if (!AppPlatform.isAndroid && !AppPlatform.isWindows) return;
+    if (!AppPlatform.isAndroid && !AppPlatform.isDesktop) return;
     if (_networkChanges != null) return;
     unawaited(
       checkNetwork().then(

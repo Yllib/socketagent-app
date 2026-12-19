@@ -202,6 +202,10 @@ void main() {
       await serviceFor('windows').open(file.path);
       expect(ran!.arguments, [file.path.replaceAll('/', r'\')]);
 
+      await serviceFor('macos').open(file.path);
+      expect(ran!.executable, 'open');
+      expect(ran!.arguments, [file.path]);
+
       await serviceFor('linux').open(file.path);
       expect(ran!.executable, 'xdg-open');
       expect(ran!.arguments, [file.path]);

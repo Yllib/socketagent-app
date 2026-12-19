@@ -4389,7 +4389,7 @@ class _SessionsTabState extends State<SessionsTab> {
         },
         child: InkWell(
           onSecondaryTapUp:
-              AppPlatform.isWindows &&
+              AppPlatform.isDesktop &&
                   !_selectionMode &&
                   _openingSessionKey == null
               ? (details) {

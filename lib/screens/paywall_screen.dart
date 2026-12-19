@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../config/app_distribution.dart';
+import '../platform/web_view.dart';
 import '../services/chat_provider.dart';
 import '../services/play_billing_service.dart';
 import 'receive_credentials_screen.dart';
@@ -123,9 +124,9 @@ class _PaywallScreenState extends State<PaywallScreen> {
     }
 
     _directCheckoutSessionId = sessionId;
-    _directCheckoutController = WebViewController()
+    final background = Theme.of(context).colorScheme.surface;
+    _directCheckoutController = webViewWithBackground(background)
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(Theme.of(context).colorScheme.surface)
       ..setNavigationDelegate(
         NavigationDelegate(
           onNavigationRequest: (request) {
@@ -441,7 +442,8 @@ class _PaywallScreenState extends State<PaywallScreen> {
   Widget _buildDirectActions() {
     return Column(
       children: [
-        if (AppBuild.distribution == AppDistribution.windows) ...[
+        if (AppBuild.distribution == AppDistribution.windows ||
+            AppBuild.distribution == AppDistribution.macos) ...[
           Text(
             'Already subscribed on Android? Export computers from your phone '
             'and import them here to use the same relay subscription.',

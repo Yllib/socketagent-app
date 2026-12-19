@@ -98,6 +98,8 @@ class _ComputerDetailScreenState extends State<ComputerDetailScreen>
         final health = provider.backendHealthForServer(config.id);
         final issues = provider.issuesForServer(config.id);
         final plugins = provider.serverPlugins(config.id);
+        // IBS needs the native cookie channel, which WKWebView doesn't supply.
+        final hasIbs = !AppPlatform.isMacOS && plugins.contains('ibs-auth');
         final runtime = provider.serverRuntimeInfo(config.id);
         final build = ServerBuildInfo.fromRuntime(runtime);
 
@@ -316,8 +318,7 @@ class _ComputerDetailScreenState extends State<ComputerDetailScreen>
                 ),
               // The work sign-in screens are not part of the iOS app.
               if (!AppPlatform.isIOS &&
-                  (plugins.contains('outlook-auth') ||
-                      plugins.contains('ibs-auth')))
+                  (plugins.contains('outlook-auth') || hasIbs))
                 _Section(
                   title: 'Integrations',
                   children: [
@@ -340,7 +341,7 @@ class _ComputerDetailScreenState extends State<ComputerDetailScreen>
                               )
                             : null,
                       ),
-                    if (plugins.contains('ibs-auth'))
+                    if (hasIbs)
                       _Row(
                         icon: Icons.business_center_outlined,
                         title: 'IBS sign-in',

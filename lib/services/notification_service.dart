@@ -174,14 +174,16 @@ class NotificationService {
     const androidSettings = AndroidInitializationSettings(
       '@mipmap/ic_launcher',
     );
+    // Request permission below only when asked.
+    const darwinSettings = DarwinInitializationSettings(
+      requestAlertPermission: false,
+      requestBadgePermission: false,
+      requestSoundPermission: false,
+    );
     const initSettings = InitializationSettings(
       android: androidSettings,
-      // Permission is requested below, only when [requestPermissions] is set.
-      iOS: DarwinInitializationSettings(
-        requestAlertPermission: false,
-        requestBadgePermission: false,
-        requestSoundPermission: false,
-      ),
+      iOS: darwinSettings,
+      macOS: darwinSettings,
       windows: WindowsInitializationSettings(
         appName: 'SocketAgent Desktop',
         appUserModelId: 'RubanoEnterprises.SocketAgent',
@@ -216,11 +218,7 @@ class NotificationService {
           AndroidFlutterLocalNotificationsPlugin
         >();
     if (requestPermissions) {
-      await _iosPlugin?.requestPermissions(
-        alert: true,
-        badge: true,
-        sound: true,
-      );
+      await _requestDarwinPermissions();
       await androidPlugin?.requestNotificationsPermission();
       if (AppBuild.supportsExactAlarms) {
         await androidPlugin?.requestExactAlarmsPermission();
@@ -300,7 +298,7 @@ class NotificationService {
     );
   }
 
-  /// Whether Android currently allows this app to post notifications.
+  /// Whether the system currently allows this app to post notifications.
   ///
   /// FCM token registration and Android display permission are independent;
   /// callers must not present a stored server token as proof that alerts can
@@ -315,6 +313,10 @@ class NotificationService {
     if (iosPlugin != null) {
       return (await iosPlugin.checkPermissions())?.isEnabled ?? false;
     }
+    final macOSPlugin = _macOSPlugin;
+    if (macOSPlugin != null) {
+      return (await macOSPlugin.checkPermissions())?.isEnabled ?? false;
+    }
     return await androidPlugin?.areNotificationsEnabled() ?? true;
   }
 
@@ -323,18 +325,35 @@ class NotificationService {
         IOSFlutterLocalNotificationsPlugin
       >();
 
+  MacOSFlutterLocalNotificationsPlugin? get _macOSPlugin => _plugin
+      .resolvePlatformSpecificImplementation<
+        MacOSFlutterLocalNotificationsPlugin
+      >();
+
+  Future<void> _requestDarwinPermissions() async {
+    await _iosPlugin?.requestPermissions(alert: true, badge: true, sound: true);
+    await _macOSPlugin?.requestPermissions(
+      alert: true,
+      badge: true,
+      sound: true,
+    );
+  }
+
   Future<bool> requestNotificationPermission() async {
     await initialize(requestPermissions: false);
     final androidPlugin = _plugin
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
         >();
-    await _iosPlugin?.requestPermissions(alert: true, badge: true, sound: true);
+    await _requestDarwinPermissions();
     await androidPlugin?.requestNotificationsPermission();
     return areNotificationsEnabled();
   }
 
   Future<bool> openNotificationSettings() async {
+    if (!AppPlatform.isAndroid) {
+      return await _macOSPlugin?.openAppNotificationSettings() ?? false;
+    }
     try {
       return await _nativeChannel.invokeMethod<bool>(
             'openNotificationSettings',
@@ -459,8 +478,10 @@ class NotificationService {
   /// [payload] is the tap target to use when neither the shade nor this
   /// process knows the card's own, such as after an app restart.
   Future<bool> markSessionCompletionRead(int id, {required String payload}) {
-    // iOS has no quiet channel to repost on; the card simply stays.
-    if (AppPlatform.isIOS) return Future<bool>.value(true);
+    // iOS and macOS would show another banner on repost.
+    if (AppPlatform.isIOS || AppPlatform.isMacOS) {
+      return Future<bool>.value(true);
+    }
     return _enqueueForId(id, () async {
       if (!_isInitialized) await initialize();
 
@@ -513,6 +534,7 @@ class NotificationService {
         ? 'Unread Completed Sessions'
         : 'Completed Sessions';
     final details = NotificationDetails(
+      macOS: const DarwinNotificationDetails(),
       windows: const WindowsNotificationDetails(),
       android: AndroidNotificationDetails(
         channelId,
@@ -544,9 +566,8 @@ class NotificationService {
   }
 
   Future<void> _refreshCompletedSessionSummary() {
-    // Group summaries and progress cards are Android shade features. On iOS
-    // every repost would be a fresh banner, so they are skipped there.
-    if (AppPlatform.isWindows || AppPlatform.isIOS) return Future<void>.value();
+    // Group summaries and progress cards are Android shade features.
+    if (AppPlatform.isDesktop || AppPlatform.isIOS) return Future<void>.value();
     final refresh = _groupRefreshTail.then((_) async {
       try {
         final active = await _plugin.getActiveNotifications();
@@ -576,8 +597,9 @@ class NotificationService {
   }
 
   Future<bool> syncActiveSessionSummary(int count) {
-    if (AppPlatform.isWindows || AppPlatform.isIOS)
+    if (AppPlatform.isDesktop || AppPlatform.isIOS) {
       return Future<bool>.value(true);
+    }
     return _enqueueForId(activeSessionsSummaryId, () async {
       if (!_isInitialized) await initialize();
       try {
@@ -717,8 +739,9 @@ class NotificationService {
     List<AndroidNotificationAction>? actions,
     String? groupKey,
   }) {
-    if (AppPlatform.isWindows || AppPlatform.isIOS)
+    if (AppPlatform.isDesktop || AppPlatform.isIOS) {
       return Future<bool>.value(true);
+    }
     return _enqueueForId(id, () async {
       if (!_isInitialized) await initialize();
 
@@ -798,7 +821,7 @@ class NotificationService {
   /// in place, and a card from an earlier run or an older app version would
   /// otherwise sit beside the new one.
   Future<void> _cancelOtherCardsWithId(int id, {String? keepTag}) async {
-    if (AppPlatform.isWindows) return;
+    if (AppPlatform.isDesktop) return;
     for (final notification in await _plugin.getActiveNotifications()) {
       if (notification.id != id || notification.tag == keepTag) continue;
       await _plugin.cancel(id: id, tag: notification.tag);

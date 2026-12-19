@@ -2,6 +2,13 @@ import 'package:app/config/app_distribution.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('only the macos define selects the macOS distribution', () {
+    expect(
+      AppBuild.distribution == AppDistribution.macos,
+      AppBuild.distributionName == 'macos',
+    );
+  });
+
   test('APK installs are available on Android distributions', () {
     expect(
       AppBuild.supportsApkInstalls,

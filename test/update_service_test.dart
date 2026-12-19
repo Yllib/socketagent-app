@@ -39,6 +39,16 @@ void main() {
     expect(decoded, metadata);
   });
 
+  test('macOS skips both the Windows installer and Android updates', () async {
+    final service = UpdateService(distribution: AppDistribution.macos);
+    addTearDown(service.dispose);
+
+    expect(service.isDesktopUpdate, isFalse);
+    expect(service.selfUpdates, isFalse);
+    expect(await service.checkForUpdate(), isNull);
+    expect(service.error, isNull);
+  });
+
   test('iOS builds never check for app updates', () async {
     var requests = 0;
     final service = UpdateService(

@@ -77,11 +77,9 @@ class UpdateService extends ChangeNotifier {
   bool get _fromPlay => distribution == AppDistribution.play;
   bool get isDesktopUpdate => distribution == AppDistribution.windows;
 
-  /// iOS updates come only from the App Store and the web app updates when
-  /// the page reloads, so neither checks.
+  /// Only Android and Windows have an in-app updater.
   bool get selfUpdates =>
-      distribution != AppDistribution.ios &&
-      distribution != AppDistribution.web;
+      distribution == AppDistribution.direct || _fromPlay || isDesktopUpdate;
 
   UpdateInfo? _updateInfo;
   double? _downloadProgress;

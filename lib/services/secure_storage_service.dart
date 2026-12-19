@@ -10,6 +10,8 @@ class SecureStorageService {
       // Use Android Keystore for key storage
       resetOnError: true,
     ),
+    // Ad-hoc signing lacks the entitlement for the data protection keychain (-34018).
+    mOptions: const MacOsOptions(usesDataProtectionKeychain: false),
     // A browser told not to remember keeps keys for this tab session only.
     webOptions: WebOptions(useSessionStorage: !BrowserSession.remember),
   );

@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../models/message.dart';
+import '../platform/app_platform.dart';
 
 /// The text of the newest prompt in [messages], for Up in an empty composer.
 String? lastSentPrompt(List<ChatMessage> messages) => messages.reversed
@@ -15,7 +16,7 @@ String? lastSentPrompt(List<ChatMessage> messages) => messages.reversed
     ?.textContent;
 
 /// Runs on the text field's focus node, before its multiline edit shortcuts.
-/// Ctrl+V first offers the clipboard to [onPasteAttachments], which returns
+/// Paste first offers the clipboard to [onPasteAttachments], which returns
 /// true when it attached files or an image; otherwise text pastes as usual.
 /// Up in an empty composer fills in [onRecallPrompt]'s text. Escape is
 /// consumed when [onEscape] returns true, for example after stopping a run.
@@ -53,7 +54,8 @@ KeyEventResult handleDesktopComposerKey(
   }
   if (onPasteAttachments != null &&
       event.logicalKey == LogicalKeyboardKey.keyV &&
-      keyboard.isControlPressed &&
+      (keyboard.isControlPressed ||
+          (AppPlatform.isMacOS && keyboard.isMetaPressed)) &&
       !keyboard.isShiftPressed &&
       !keyboard.isAltPressed) {
     if (event is KeyDownEvent) {

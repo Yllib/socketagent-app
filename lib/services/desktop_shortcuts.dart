@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// App-wide Windows shortcuts. MainShellScreen reads them from the keyboard
+/// App-wide desktop shortcuts. MainShellScreen reads them from the keyboard
 /// before focus dispatch, so they work wherever focus is.
 enum DesktopShortcut {
   newSession,

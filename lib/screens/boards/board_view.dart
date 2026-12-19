@@ -399,8 +399,7 @@ class _BoardViewState extends State<BoardView> {
     final width = ((space - 24) / board.statuses.length - 10)
         .clamp(230.0, 380.0)
         .toDouble();
-    final drag =
-        AppPlatform.isWindows || AppPlatform.isLinux || AppPlatform.isMacOS;
+    final drag = AppPlatform.isDesktop || AppPlatform.isLinux;
     return Scrollbar(
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,

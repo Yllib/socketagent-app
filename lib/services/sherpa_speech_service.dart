@@ -93,7 +93,7 @@ void _asrIsolateEntry(SendPort mainSendPort) {
                   '${message.modelDir}/${AsrModelManager.joinerFor(message.settings.model)}',
             ),
             tokens: '${message.modelDir}/${AsrModelManager.tokensFile}',
-            numThreads: AppPlatform.isWindows ? 4 : 2,
+            numThreads: AppPlatform.isDesktop ? 4 : 2,
             provider: 'cpu',
             debug: false,
           ),

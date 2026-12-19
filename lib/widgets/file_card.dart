@@ -68,8 +68,7 @@ class FileCard extends StatelessWidget {
     return Icons.insert_drive_file;
   }
 
-  static bool get _desktop =>
-      AppPlatform.isWindows || AppPlatform.isMacOS || AppPlatform.isLinux;
+  static bool get _desktop => AppPlatform.isDesktop || AppPlatform.isLinux;
 
   /// Programs run when opened, so the desktop asks first: an agent sent it.
   Future<bool> _confirmRun(BuildContext context, String name) async =>

@@ -179,7 +179,7 @@ class PairScreen extends StatefulWidget {
   /// Whether this is the desktop app, which has no camera to scan with and
   /// opens on the paste field. Tests turn it on to reach that field.
   @visibleForTesting
-  static bool desktop = AppPlatform.isWindows;
+  static bool desktop = AppPlatform.isDesktop;
   final CryptoService cryptoService;
 
   const PairScreen({super.key, required this.cryptoService});

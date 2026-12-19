@@ -10,6 +10,7 @@ abstract final class AppPlatform {
   static bool get isAndroid => !kIsWeb && io.Platform.isAndroid;
   static bool get isIOS => !kIsWeb && io.Platform.isIOS;
   static bool get isMacOS => !kIsWeb && io.Platform.isMacOS;
+  static bool get isDesktop => isWindows || isMacOS;
   static bool get isLinux => !kIsWeb && io.Platform.isLinux;
 
   /// 'web' in a browser.

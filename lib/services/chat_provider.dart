@@ -1856,7 +1856,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     bool notifyCompletion = true,
   }) {
     if (sessionId == null || sessionId.isEmpty) return;
-    if (AppPlatform.isWindows && notifyCompletion) {
+    if (AppPlatform.isDesktop && notifyCompletion) {
       final sid = serverId ?? _activeServerId ?? '';
       final running =
           _runningSessionNotifications[_runningSessionKey(sid, sessionId)];

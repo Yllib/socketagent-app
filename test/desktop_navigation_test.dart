@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'package:app/platform/app_platform.dart';
 import 'package:app/screens/home_screen.dart';
 import 'package:app/services/desktop_workspace_controller.dart';
 import 'package:flutter/material.dart';
@@ -59,6 +59,6 @@ void main() {
       expect(controller.revision, 3);
       expect(tester.takeException(), isNull);
     },
-    skip: !Platform.isWindows,
+    skip: !AppPlatform.isDesktop,
   );
 }

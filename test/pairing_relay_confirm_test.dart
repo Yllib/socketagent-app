@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:app/models/server_config.dart';
+import 'package:app/platform/app_platform.dart';
 import 'package:app/screens/connect_computer_screen.dart';
 import 'package:app/screens/pair_screen.dart';
 import 'package:app/screens/receive_credentials_screen.dart';
@@ -70,6 +70,10 @@ void main() {
   final secret = base64Encode(List.filled(32, 2));
   String code([String? relay]) =>
       ['SA3', 'room', key, secret, '8085', '', ?relay].join('|');
+
+  test('pairing opens on the paste field on Windows and macOS', () {
+    expect(PairScreen.desktop, AppPlatform.isWindows || AppPlatform.isMacOS);
+  });
 
   test('only a relay that is not the app\'s own is asked about', () {
     expect(otherRelayHost(defaultRelayUrl), isNull);
@@ -256,7 +260,7 @@ void main() {
       provider = _ProbeRecorder();
     });
     tearDown(() {
-      PairScreen.desktop = Platform.isWindows;
+      PairScreen.desktop = AppPlatform.isDesktop;
       unmockProviderChannels();
     });
 
