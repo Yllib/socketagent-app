@@ -1,0 +1,44 @@
+name: macOS desktop
+
+# Builds the macOS app on a GitHub Mac runner and keeps the DMG as a
+# workflow artifact. It does not publish a release.
+on:
+  workflow_dispatch:
+  push:
+    branches: [macos-desktop]
+  pull_request:
+    paths:
+      - 'macos/**'
+      - 'lib/**'
+      - 'pubspec.*'
+      - 'scripts/build-macos.sh'
+      - '.github/workflows/macos.yml'
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.6
+          cache: true
+
+      - name: Build
+        run: sh scripts/build-macos.sh
+
+      - name: Check the app
+        run: |
+          app=build/macos/Build/Products/Release/SocketAgent.app
+          lipo -archs "$app/Contents/MacOS/SocketAgent"
+          codesign --verify --deep --strict "$app"
+          codesign -d --entitlements - "$app"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SocketAgent-macos
+          path: build/macos/SocketAgent-*-macos.dmg
+          if-no-files-found: error
