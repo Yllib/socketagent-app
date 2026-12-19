@@ -36,7 +36,21 @@ jobs:
       - name: Check the app
         run: |
           app=build/macos/Build/Products/Release/SocketAgent.app
-          lipo -archs "$app/Contents/MacOS/SocketAgent"
+          # One DMG serves Intel and Apple silicon Macs, so every binary in
+          # the bundle needs both architectures.
+          missing=0
+          while IFS= read -r f; do
+            if file "$f" | grep -q 'Mach-O'; then
+              archs=$(lipo -archs "$f" 2>/dev/null || true)
+              case "$archs" in
+                *x86_64*arm64*|*arm64*x86_64*) ;;
+                *) echo "Not universal ($archs): ${f#$app/}"; missing=1 ;;
+              esac
+            fi
+          done <<EOF2
+          $(find "$app" -type f \( -perm -111 -o -name '*.dylib' \))
+          EOF2
+          [ "$missing" = 0 ] || exit 1
           codesign --verify --deep --strict "$app"
           codesign -d --entitlements - "$app"
 
