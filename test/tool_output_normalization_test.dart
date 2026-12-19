@@ -51,4 +51,34 @@ void main() {
       'Process started and monitoring enabled. Task ID: monitor-123.',
     );
   });
+  test('keeps the data an MCP result returns beside its text', () {
+    final raw = jsonEncode({
+      'content': [
+        {'type': 'text', 'text': 'Found 1 email.'},
+      ],
+      'structuredContent': {
+        'emails': [
+          {'subject': 'Your renewal'},
+        ],
+      },
+    });
+
+    final normalized = normalizeStructuredToolOutput(raw);
+    expect(normalized, startsWith('Found 1 email.'));
+    expect(normalized, contains('Your renewal'));
+    expect(parseMcpToolResult(raw)?.text, 'Found 1 email.');
+  });
+
+  test('shows MCP data once when the text is the same data as JSON', () {
+    const data = {'count': 2};
+    final raw = jsonEncode({
+      'content': [
+        {'type': 'text', 'text': jsonEncode(data)},
+      ],
+      'structuredContent': data,
+    });
+
+    expect(normalizeStructuredToolOutput(raw), '{"count":2}');
+    expect(parseMcpToolResult(raw), isNull);
+  });
 }

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
 
 import '../models/message.dart';
 import 'scroll_passthrough.dart';
@@ -241,10 +242,14 @@ class _CodexActivityCardState extends State<CodexActivityCard> {
         (_input['fragments'] as List?)?.isNotEmpty == true;
   }
 
+  /// The arguments listed under INPUT. A tool's own arguments all show. The
+  /// other kinds drop the fields the card already shows elsewhere.
   Map<String, dynamic> get _visibleArguments {
-    return Map<String, dynamic>.fromEntries(
+    final arguments = Map<String, dynamic>.fromEntries(
       _input.entries.where((entry) => !entry.key.startsWith('_')),
-    )..removeWhere(
+    );
+    if (_kind == 'mcpToolCall' || _kind == 'dynamicToolCall') return arguments;
+    return arguments..removeWhere(
       (key, _) =>
           key == 'action' ||
           key == 'query' ||
@@ -340,7 +345,7 @@ class _CodexActivityCardState extends State<CodexActivityCard> {
                   !(_kind == 'reviewMode' &&
                       output == _input['review']?.toString()) &&
                   _kind != 'hookPrompt')
-                _section('RESULT', normalizeStructuredToolOutput(output)),
+                _buildResult(output),
             ],
           ],
         ],
@@ -426,9 +431,133 @@ class _CodexActivityCardState extends State<CodexActivityCard> {
     );
   }
 
+  /// The RESULT section. An MCP result that carries data shows its text line
+  /// and then the data: emails as rows, anything else as a tree.
+  Widget _buildResult(String output) {
+    final result = parseMcpToolResult(output);
+    if (result == null) {
+      return _section('RESULT', normalizeStructuredToolOutput(output));
+    }
+    final data = result.data;
+    final emails = data is Map ? _emailRecords(data['emails']) : null;
+    final rest = emails == null
+        ? data
+        : (Map.of(data as Map)
+            ..remove('emails')
+            ..removeWhere((_, value) => value == null));
+    return _sectionBox([
+      _sectionLabel('RESULT', padding: EdgeInsets.zero),
+      if (result.text.isNotEmpty) _plainText(result.text),
+      if (emails != null) ...emails.map(_emailRow),
+      if (rest is! Map || rest.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: StructuredDataView(value: rest, accent: _accent),
+        ),
+    ]);
+  }
+
+  /// [value] as email records, or null when it is not a list of them.
+  static List<Map<String, dynamic>>? _emailRecords(Object? value) {
+    if (value is! List || value.isEmpty) return null;
+    final records = value.whereType<Map>().toList();
+    if (records.length != value.length ||
+        !records.every((record) => record['subject'] is String)) {
+      return null;
+    }
+    return records.map(Map<String, dynamic>.from).toList();
+  }
+
+  Widget _emailRow(Map<String, dynamic> email) {
+    String field(List<String> keys) {
+      for (final key in keys) {
+        final value = email[key];
+        if (value is String && value.trim().isNotEmpty) return value.trim();
+      }
+      return '';
+    }
+
+    final sender = field(const ['from_', 'from', 'sender']);
+    final subject = field(const ['subject']);
+    final snippet = field(const ['snippet']);
+    final sent = DateTime.tryParse(field(const ['email_ts', 'date']));
+    final unread = email['is_read'] == false;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  sender,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: context.palette.text,
+                    fontSize: 11,
+                    fontWeight: unread ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ),
+              if (email['has_attachment'] == true)
+                Icon(
+                  Icons.attach_file,
+                  size: 11,
+                  color: context.palette.textMuted,
+                ),
+              if (sent != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: Text(
+                    DateFormat('MMM d, h:mm a').format(sent.toLocal()),
+                    style: TextStyle(
+                      color: context.palette.textMuted,
+                      fontSize: 9.5,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          if (subject.isNotEmpty)
+            SelectableText(
+              subject,
+              style: TextStyle(color: context.palette.text, fontSize: 11),
+            ),
+          if (snippet.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                snippet,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: context.palette.textSecondary,
+                  fontSize: 10,
+                  height: 1.3,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _section(String label, String content) {
     if (content.trim().isEmpty) return const SizedBox.shrink();
     final structured = decodeJsonDocument(content);
+    return _sectionBox([
+      _sectionLabel(label, padding: EdgeInsets.zero),
+      if (structured != null)
+        StructuredDataView(value: structured, accent: _accent)
+      else
+        _plainText(content),
+    ]);
+  }
+
+  /// A section's scrolling box, capped so a long result stays inside the card.
+  Widget _sectionBox(List<Widget> children) {
     return Container(
       constraints: const BoxConstraints(maxHeight: 280),
       decoration: BoxDecoration(
@@ -439,22 +568,20 @@ class _CodexActivityCardState extends State<CodexActivityCard> {
           padding: const EdgeInsets.fromLTRB(12, 9, 12, 11),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _sectionLabel(label, padding: EdgeInsets.zero),
-              if (structured != null)
-                StructuredDataView(value: structured, accent: _accent)
-              else
-                SelectableText(
-                  content,
-                  style: GoogleFonts.jetBrainsMono(
-                    fontSize: 10.5,
-                    color: context.palette.text,
-                    height: 1.4,
-                  ),
-                ),
-            ],
+            children: children,
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _plainText(String text) {
+    return SelectableText(
+      text,
+      style: GoogleFonts.jetBrainsMono(
+        fontSize: 10.5,
+        color: context.palette.text,
+        height: 1.4,
       ),
     );
   }

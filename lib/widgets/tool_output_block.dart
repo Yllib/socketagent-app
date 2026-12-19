@@ -91,13 +91,57 @@ List<String> _structuredToolContentText(dynamic value, [int depth = 0]) {
   }
   if (value['content'] != null) {
     final content = _structuredToolContentText(value['content'], depth + 1);
+    final data = _unrepeatedData(content, value['structuredContent']);
+    if (data != null) {
+      return [...content, const JsonEncoder.withIndent('  ').convert(data)];
+    }
     if (content.isNotEmpty) return content;
   }
   return [const JsonEncoder.withIndent('  ').convert(value)];
 }
 
+/// An MCP result's `structuredContent`, or null when the tool sent none or
+/// its text is only that same data written out as JSON.
+Object? _unrepeatedData(List<String> content, Object? data) {
+  if (data == null) return null;
+  final written = decodeJsonDocument(content.join('\n'));
+  return written != null && _sameJson(written, data) ? null : data;
+}
+
+bool _sameJson(Object? a, Object? b) {
+  if (a is Map && b is Map) {
+    return a.length == b.length &&
+        a.keys.every((key) => b.containsKey(key) && _sameJson(a[key], b[key]));
+  }
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var index = 0; index < a.length; index++) {
+      if (!_sameJson(a[index], b[index])) return false;
+    }
+    return true;
+  }
+  return a == b;
+}
+
+/// An MCP tool result split into the text the tool wrote and the data it
+/// returned beside it. Many tools write one line such as a count and put the
+/// records themselves in the data.
+typedef McpToolResult = ({String text, Object data});
+
+/// Reads [raw] as an MCP call result that carries data. Returns null for
+/// anything else, including a result whose text already is that data.
+McpToolResult? parseMcpToolResult(String raw) {
+  final decoded = decodeJsonDocument(raw);
+  if (decoded is! Map || !_isStructuredToolContent(decoded)) return null;
+  final content = _structuredToolContentText(decoded['content'], 1);
+  final data = _unrepeatedData(content, decoded['structuredContent']);
+  if (data == null) return null;
+  return (text: content.join('\n').trim(), data: data);
+}
+
 /// Converts Codex dynamic-tool content blocks into the readable text the tool
-/// actually returned. Plain JSON produced by the user's command is preserved.
+/// actually returned, followed by any data an MCP tool returned beside its
+/// text. Plain JSON produced by the user's command is preserved.
 String normalizeStructuredToolOutput(String raw) {
   final trimmed = raw.trim();
   if (!((trimmed.startsWith('{') && trimmed.endsWith('}')) ||
