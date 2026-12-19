@@ -16,7 +16,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -26,6 +26,9 @@ jobs:
           channel: stable
           flutter-version: 3.47.6
           cache: true
+
+      - name: Show Xcode
+        run: xcodebuild -version
 
       - name: Build
         run: sh scripts/build-macos.sh
