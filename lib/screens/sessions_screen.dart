@@ -2617,8 +2617,6 @@ class _SessionsTabState extends State<SessionsTab> {
       selector: (context, provider) => [
         provider.activeSessionId,
         provider.activeSessionServerId,
-        // The open session's row follows its chat; see listPreviewFor.
-        provider.activeSessionListPreview,
         provider.activeServerId,
         provider.connectionStatus,
         provider.isLoadingSessionCache,
@@ -4410,15 +4408,9 @@ class _SessionsTabState extends State<SessionsTab> {
 
     // Lead with the stable session name; keep recent conversation text as context.
     final hasTitle = session.title.isNotEmpty && session.title != 'Untitled';
-    final previewText = provider.listPreviewFor(session).trim();
-    final titleOrProject = hasTitle
+    final primaryText = hasTitle
         ? session.title
         : _projectLabelForCwd(displayCwd);
-    final primaryText = titleOrProject;
-    final secondaryText = previewText;
-    final showSecondaryText =
-        secondaryText.trim().isNotEmpty &&
-        secondaryText.trim() != primaryText.trim();
     final statusText = openingThisSession
         ? 'Opening...'
         : showRunning
@@ -4584,18 +4576,28 @@ class _SessionsTabState extends State<SessionsTab> {
                               ),
                             ),
                           ),
-                          if (showSecondaryText) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              secondaryText,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: theme.palette.text,
-                              ),
-                            ),
-                          ],
+                          // Line 2: recent conversation text. It listens on
+                          // its own, so a reply streaming into the open chat
+                          // rebuilds this line and not the list.
+                          Selector<ChatProvider, String>(
+                            selector: (_, provider) =>
+                                provider.listPreviewFor(session).trim(),
+                            builder: (context, preview, _) =>
+                                preview.isEmpty || preview == primaryText.trim()
+                                ? const SizedBox.shrink()
+                                : Padding(
+                                    padding: const EdgeInsets.only(top: 2),
+                                    child: Text(
+                                      preview,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: theme.palette.text,
+                                      ),
+                                    ),
+                                  ),
+                          ),
                           // Line 3: turns, status or time, folder, then
                           // computer and flags as plain text.
                           const SizedBox(height: 2),

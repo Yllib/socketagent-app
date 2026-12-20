@@ -99,11 +99,15 @@ class _DesktopSplitViewState extends State<DesktopSplitView> {
               offstage: !contentVisible,
               child: ExcludeFocus(
                 excluding: !contentVisible || !widget.active,
-                child: widget.conversationBuilder(
-                  context,
-                  widget.active && contentVisible,
-                  sidebarVisible,
-                  toggleSidebar,
+                // The chat and the sidebar paint apart, so a cursor blink
+                // or a streamed word in one does not repaint the other.
+                child: RepaintBoundary(
+                  child: widget.conversationBuilder(
+                    context,
+                    widget.active && contentVisible,
+                    sidebarVisible,
+                    toggleSidebar,
+                  ),
                 ),
               ),
             ),
@@ -117,10 +121,12 @@ class _DesktopSplitViewState extends State<DesktopSplitView> {
               offstage: !sidebarVisible,
               child: ExcludeFocus(
                 excluding: !sidebarVisible || !widget.active,
-                child: Material(
-                  key: const ValueKey('desktop-session-sidebar'),
-                  color: Theme.of(context).colorScheme.surfaceContainerLow,
-                  child: widget.sidebar,
+                child: RepaintBoundary(
+                  child: Material(
+                    key: const ValueKey('desktop-session-sidebar'),
+                    color: Theme.of(context).colorScheme.surfaceContainerLow,
+                    child: widget.sidebar,
+                  ),
                 ),
               ),
             ),

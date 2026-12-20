@@ -171,6 +171,24 @@ void main() {
     },
   );
 
+  testWidgets('a backend theme is built once and reused', (tester) async {
+    late ThemeData first, again, other;
+    await tester.pumpWidget(
+      app(
+        Builder(
+          builder: (context) {
+            first = backendTheme(context, 'codex');
+            again = backendTheme(context, 'codex');
+            other = backendTheme(context, 'gemini');
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    expect(again, same(first));
+    expect(other.colorScheme.primary, isNot(first.colorScheme.primary));
+  });
+
   testWidgets('notice changes do not resize or move the watermark', (
     tester,
   ) async {

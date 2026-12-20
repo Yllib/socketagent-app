@@ -138,12 +138,18 @@ class _DesktopChatTabsState extends State<DesktopChatTabs>
         // it will take is visible.
         final showStrip =
             !tabs.isEmpty || widget.popouts.dockHover.value != null;
-        Widget openChat() => HomeScreen(
+        // IndexedStack keeps hidden children animating, so each chat is
+        // under a TickerMode that stops its spinners and cursor while
+        // another tab shows.
+        Widget openChat() => TickerMode(
           key: const ValueKey('open-chat'),
-          embedded: true,
-          visible: widget.visible && tabs.showsOpenChat,
-          sidebarVisible: widget.sidebarVisible,
-          onToggleSidebar: widget.onToggleSidebar,
+          enabled: tabs.showsOpenChat,
+          child: HomeScreen(
+            embedded: true,
+            visible: widget.visible && tabs.showsOpenChat,
+            sidebarVisible: widget.sidebarVisible,
+            onToggleSidebar: widget.onToggleSidebar,
+          ),
         );
         return Column(
           children: [
@@ -162,14 +168,17 @@ class _DesktopChatTabsState extends State<DesktopChatTabs>
                     if (tab == DesktopTabs.openChat)
                       openChat()
                     else
-                      SessionWindow(
+                      TickerMode(
                         key: ValueKey(tab),
-                        serverId: tab.serverId,
-                        sessionId: tab.sessionId,
-                        embedded: true,
-                        visible: widget.visible && tabs.selectedTab == tab,
-                        sidebarVisible: widget.sidebarVisible,
-                        onToggleSidebar: widget.onToggleSidebar,
+                        enabled: tabs.selectedTab == tab,
+                        child: SessionWindow(
+                          serverId: tab.serverId,
+                          sessionId: tab.sessionId,
+                          embedded: true,
+                          visible: widget.visible && tabs.selectedTab == tab,
+                          sidebarVisible: widget.sidebarVisible,
+                          onToggleSidebar: widget.onToggleSidebar,
+                        ),
                       ),
                   // Kept in the tree while its tab is closed.
                   if (!tabs.hasOpenChat) openChat(),

@@ -517,18 +517,25 @@ class MainShellScreenState extends State<MainShellScreen>
             Expanded(
               child: IndexedStack(
                 index: _currentIndex,
+                // IndexedStack keeps hidden children animating, so a
+                // covered tab's spinners stop under its TickerMode.
                 children: [
-                  // The desktop tab holds the open chat beside the sidebar,
-                  // so it keeps listening while covered.
-                  if (AppPlatform.isWindows)
-                    _desktopSessions()
-                  else
-                    const PauseWhileHidden<ChatProvider>(child: SessionsTab()),
-                  const PauseWhileHidden<ChatProvider>(child: TasksScreen()),
-                  const PauseWhileHidden<ChatProvider>(child: ComputersTab()),
-                  PauseWhileHidden<ChatProvider>(
-                    child: SettingsV2Screen(updateService: _updateService),
-                  ),
+                  for (final (index, tab) in [
+                    // The desktop tab holds the open chat beside the
+                    // sidebar, so it keeps listening while covered.
+                    if (AppPlatform.isWindows)
+                      _desktopSessions()
+                    else
+                      const PauseWhileHidden<ChatProvider>(
+                        child: SessionsTab(),
+                      ),
+                    const PauseWhileHidden<ChatProvider>(child: TasksScreen()),
+                    const PauseWhileHidden<ChatProvider>(child: ComputersTab()),
+                    PauseWhileHidden<ChatProvider>(
+                      child: SettingsV2Screen(updateService: _updateService),
+                    ),
+                  ].indexed)
+                    TickerMode(enabled: index == _currentIndex, child: tab),
                 ],
               ),
             ),
