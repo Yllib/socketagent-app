@@ -12,6 +12,10 @@
 	<true/>
 	<key>com.apple.security.device.camera</key>
 	<true/>
+	<!-- file_picker refuses to open a dialog without one of the
+	     user-selected files entitlements, even when not sandboxed. -->
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
 	<key>com.apple.security.network.client</key>
 	<true/>
 	<key>com.apple.security.network.server</key>

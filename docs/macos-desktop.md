@@ -45,6 +45,12 @@ xattr -dr com.apple.quarantine /Applications/SocketAgent.app
   first time it needs each.
 - Credentials are kept in the login keychain. Ad-hoc signing has no
   keychain access group, so the data-protection keychain is not used.
+- Rendering uses Skia, not Impeller (`FLTEnableImpeller` is false in
+  `macos/Runner/Info.plist`). Impeller garbled text and left QR codes
+  blank on an Intel Mac (UHD 630 / Radeon Pro 5500M).
+- The app declares `com.apple.security.files.user-selected.read-write`
+  although it is not sandboxed: file_picker refuses to show a dialog
+  without it, which broke Open QR image and every other file picker.
 - Push notifications are off; completion notifications work while the app
   is running.
 
