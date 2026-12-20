@@ -103,6 +103,49 @@ void main() {
     );
   });
 
+  test('a message from another chat is a card naming the sender', () {
+    final parsed = parse(
+      '[Message from the agent in "Wakespeed triage" (session 1b2186bd-4c40) '
+      'on this computer, sent through SocketAgent. It is not from the user.]\n'
+      '\n'
+      'Done. Hub 1330 is in Needs you.\n'
+      'The card explains this.\n'
+      '\n'
+      'To answer, use Computers action=message session_id=1b2186bd-4c40.',
+    );
+    expect(parsed.hidden, isTrue);
+    expect(parsed.text, isEmpty);
+    final notice = parsed.notices.single;
+    expect(notice.kind, UserPromptNoticeKind.sessionMessage);
+    expect(
+      notice.text,
+      'Wakespeed triage: Done. Hub 1330 is in Needs you. The card explains this.',
+    );
+    expect(
+      notice.detail,
+      '### Message from Wakespeed triage\n\n'
+      '---\n\n'
+      'Done. Hub 1330 is in Needs you.\n'
+      'The card explains this.',
+    );
+    expect(notice.sessionId, '1b2186bd-4c40');
+  });
+
+  test('a message from a linked computer names it and opens nothing', () {
+    final parsed = parse(
+      '[Message from Desktop, sent through SocketAgent. It is not from the user.]\n'
+      '\n'
+      'The build finished, sent through SocketAgent as asked.',
+    );
+    final notice = parsed.notices.single;
+    expect(
+      notice.text,
+      'Desktop: The build finished, sent through SocketAgent as asked.',
+    );
+    expect(notice.sessionId, isNull);
+    expect(parsed.hidden, isTrue);
+  });
+
   test('a scheduled reminder is one card naming it', () {
     final parsed = parse(
       '<socketagent_scheduled_reminder task_id="t1" started_at="2026-11-22T20:46:39.670Z">\n'

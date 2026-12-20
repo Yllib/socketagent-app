@@ -1,5 +1,6 @@
 import 'package:intl/intl.dart' show DateFormat;
 
+import 'message.dart';
 import 'message_attachment.dart';
 
 // Parsing for the decorations the server adds to a user prompt.
@@ -30,6 +31,7 @@ enum UserPromptNoticeKind {
   scheduledTask,
   scheduledReminder,
   delegationQuestion,
+  sessionMessage,
 }
 
 class UserPromptNotice {
@@ -38,6 +40,7 @@ class UserPromptNotice {
     required this.text,
     required this.toolName,
     this.detail,
+    this.sessionId,
   });
 
   final UserPromptNoticeKind kind;
@@ -50,7 +53,26 @@ class UserPromptNotice {
 
   /// Everything the message said, as Markdown, for the card's detail sheet.
   final String? detail;
+
+  /// The session the card can open: the chat that sent a session message.
+  final String? sessionId;
 }
+
+/// The chat row a notice shows as. [id] must be unique in the chat.
+ChatMessage promptNoticeMessage(UserPromptNotice notice, String id) =>
+    ChatMessage(
+      id: id,
+      sender: MessageSender.system,
+      type: MessageType.taskNotification,
+      timestamp: DateTime.now(),
+      textContent: notice.text,
+      toolName: notice.toolName,
+      toolInput: {
+        'notificationKind': 'prompt_notice',
+        'detail': ?notice.detail,
+        'sessionId': ?notice.sessionId,
+      },
+    );
 
 class ParsedUserPrompt {
   const ParsedUserPrompt({
@@ -93,6 +115,22 @@ final _attachedFilePrefix = RegExp(
   r'^\[Attached file: ([^\r\n]+)\](?:\r?\n|$)',
 );
 final _attachedSecretPrefix = RegExp(r'^\[Attached secret: (.+)\]\n?');
+
+/// The line the server puts ahead of a message from another session, a linked
+/// computer or an AI client, so the agent does not take it for the user.
+final _sessionMessagePrefix = RegExp(
+  r'^\[Message from (.+?), sent through SocketAgent\. It is not from the user\.\]\s*',
+);
+
+/// How the server names an agent in another chat on the same computer.
+final _agentSender = RegExp(
+  r'^the agent in (?:"(.*)" )?\(session ([^)\s]+)\) on this computer$',
+);
+
+/// The reply instruction the sending agent's tool adds for the agent reading.
+final _replyInstruction = RegExp(
+  r'\s*To answer, use Computers action=message session_id=\S+\.\s*$',
+);
 
 /// Splits a stored user prompt into the bubble text and its notices.
 ///
@@ -266,6 +304,37 @@ ParsedUserPrompt parseUserPrompt(
           '---',
           body,
         ].join('\n\n'),
+      ),
+    );
+    return ParsedUserPrompt(text: '', notices: notices, hidden: true);
+  }
+
+  // A message another chat, a linked computer or an AI client sent to this
+  // session. The card names the sender; the lines written for the agent, the
+  // wrapper and the reply instruction, stay out of it.
+  final sessionMessage = _sessionMessagePrefix.firstMatch(text);
+  if (sessionMessage != null) {
+    final from = sessionMessage.group(1)!;
+    final agent = _agentSender.firstMatch(from);
+    final name = agent == null ? from : agent.group(1) ?? 'Another chat';
+    final body = text
+        .substring(sessionMessage.end)
+        .replaceFirst(_replyInstruction, '')
+        .trim();
+    final line = body.replaceAll(RegExp(r'\s+'), ' ');
+    notices.add(
+      UserPromptNotice(
+        kind: UserPromptNoticeKind.sessionMessage,
+        text: [
+          name,
+          if (line.isNotEmpty)
+            line.length > 140
+                ? '${line.substring(0, 140).trimRight()}...'
+                : line,
+        ].join(': '),
+        toolName: 'session_message',
+        detail: ['### Message from $name', '---', body].join('\n\n'),
+        sessionId: agent?.group(2),
       ),
     );
     return ParsedUserPrompt(text: '', notices: notices, hidden: true);

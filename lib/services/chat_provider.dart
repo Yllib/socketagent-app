@@ -14053,7 +14053,8 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     bool livesAsCard(UserPromptNotice notice) =>
         notice.kind == UserPromptNoticeKind.scheduledTask ||
         notice.kind == UserPromptNoticeKind.scheduledReminder ||
-        notice.kind == UserPromptNoticeKind.delegationQuestion;
+        notice.kind == UserPromptNoticeKind.delegationQuestion ||
+        notice.kind == UserPromptNoticeKind.sessionMessage;
     if (prompt != null &&
         prompt.notices.any(livesAsCard) &&
         !_messages.any(
@@ -14143,19 +14144,10 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     int offset,
     int index,
   ) {
-    return ChatMessage(
-      id:
-          '${notice.toolName}_${DateTime.now().microsecondsSinceEpoch}'
-          '_${offset}_$index',
-      sender: MessageSender.system,
-      type: MessageType.taskNotification,
-      timestamp: DateTime.now(),
-      textContent: notice.text,
-      toolName: notice.toolName,
-      toolInput: {
-        'notificationKind': 'prompt_notice',
-        'detail': ?notice.detail,
-      },
+    return promptNoticeMessage(
+      notice,
+      '${notice.toolName}_${DateTime.now().microsecondsSinceEpoch}'
+      '_${offset}_$index',
     );
   }
 

@@ -12,7 +12,8 @@ import 'scroll_passthrough.dart';
 /// reminder, a scheduled task's result or a delegated agent's question.
 /// Tapping it expands the full message, [markdown] from the prompt's parser,
 /// in place. [serverId] is the computer whose chat the card is in, for images
-/// and file links.
+/// and file links. [onOpen] adds a button that opens the chat the card is
+/// about, with [openTooltip] naming it.
 class PromptNoticeCard extends StatefulWidget {
   const PromptNoticeCard({
     super.key,
@@ -23,6 +24,8 @@ class PromptNoticeCard extends StatefulWidget {
     required this.text,
     required this.markdown,
     this.serverId,
+    this.onOpen,
+    this.openTooltip,
   });
 
   final IconData icon;
@@ -32,6 +35,8 @@ class PromptNoticeCard extends StatefulWidget {
   final String text;
   final String markdown;
   final String? serverId;
+  final VoidCallback? onOpen;
+  final String? openTooltip;
 
   @override
   State<PromptNoticeCard> createState() => _PromptNoticeCardState();
@@ -89,6 +94,18 @@ class _PromptNoticeCardState extends State<PromptNoticeCard> {
                       ),
                     ),
                   ),
+                  if (widget.onOpen != null)
+                    IconButton(
+                      onPressed: widget.onOpen,
+                      tooltip: widget.openTooltip,
+                      icon: Icon(Icons.open_in_new, size: 16, color: color),
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints.tightFor(
+                        width: 32,
+                        height: 32,
+                      ),
+                    ),
                   const SizedBox(width: 4),
                   Icon(
                     _expanded ? Icons.expand_less : Icons.expand_more,

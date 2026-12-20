@@ -19,6 +19,19 @@ void main() {
     expect(tabs.selectedTab, b);
   });
 
+  test('showing a session uses the open chat when it has that session', () {
+    final tabs = DesktopTabs()
+      ..openOpenChat()
+      ..open(a)
+      ..openChatSession = b;
+    tabs.show(b);
+    expect(tabs.tabs, [open, a]);
+    expect(tabs.selectedTab, open);
+    tabs.show(c);
+    expect(tabs.tabs, [open, c, a]);
+    expect(tabs.selectedTab, c);
+  });
+
   test('opening a tab that is already open selects it', () {
     final tabs = DesktopTabs()
       ..open(a)

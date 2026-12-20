@@ -78,6 +78,15 @@ class DesktopTabs extends ChangeNotifier {
   /// until it is opened again.
   bool get hasOpenChat => _tabs.contains(openChat);
 
+  /// The session the open chat shows, kept current by the tab pane. A chat
+  /// in a tab of its own cannot see it otherwise.
+  DesktopTab? openChatSession;
+
+  /// Shows [session] where it already lives: the open chat's tab when the
+  /// open chat has it, otherwise a tab of its own.
+  void show(DesktopTab session) =>
+      open(session == openChatSession ? openChat : session);
+
   /// The selected tab, or null when there are none.
   DesktopTab? get selectedTab => _selected < 0 ? null : _tabs[_selected];
 

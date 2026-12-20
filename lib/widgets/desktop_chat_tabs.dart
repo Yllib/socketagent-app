@@ -52,6 +52,7 @@ class _DesktopChatTabsState extends State<DesktopChatTabs>
     super.initState();
     _provider = context.read<ChatProvider>();
     _main = _openChat();
+    widget.tabs.openChatSession = _main;
     _provider.addListener(_onProviderChanged);
     widget.popouts.dockTarget = this;
     // After the first frame, so the tab strip's listeners aren't told about
@@ -103,6 +104,7 @@ class _DesktopChatTabsState extends State<DesktopChatTabs>
     final previous = _main;
     _main = next;
     final tabs = widget.tabs;
+    tabs.openChatSession = next;
     // The open chat shows it now, so it needs no tab of its own.
     if (next != null) tabs.close(next);
     // A closed open chat stays closed until a session opens in it.

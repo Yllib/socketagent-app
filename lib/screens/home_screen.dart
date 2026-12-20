@@ -64,6 +64,7 @@ import '../widgets/second_ticker.dart';
 import '../widgets/app_bottom_sheet.dart';
 import 'package:app/platform/app_platform.dart';
 import '../models/agent_backend.dart';
+import '../widgets/xr_side_chat.dart';
 import '../widgets/xr_host.dart';
 import '../services/xr_workspace.dart';
 
@@ -310,6 +311,45 @@ Future<void> openConversation(
       builder: (_) => HomeScreen(autoStartVoice: autoStartVoice),
     ),
   );
+}
+
+/// Opens another session from inside a chat, such as the one that sent a
+/// session message: its tab or window on Windows, a window on Android XR,
+/// and in place of this chat on a phone.
+Future<void> openSessionFromChat(
+  BuildContext context, {
+  required String sessionId,
+  String? serverId,
+}) async {
+  final provider = context.read<ChatProvider>();
+  final session = provider.sessions
+      .where(
+        (s) =>
+            s.id == sessionId &&
+            (serverId == null || serverId.isEmpty || s.serverId == serverId),
+      )
+      .firstOrNull;
+  if (session == null) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(content: Text('That chat is not in your list.')),
+    );
+    return;
+  }
+  if (AppPlatform.isWindows &&
+      provider.sessionWindowsSupported(session.serverId)) {
+    final workspace = context.read<DesktopWorkspaceController>();
+    final tab = DesktopTab(session.serverId, session.id);
+    if (workspace.popouts.contains(tab)) {
+      unawaited(workspace.popouts.open(tab, title: session.title));
+    } else {
+      workspace.tabs.show(tab);
+    }
+    return;
+  }
+  if (XrController.shared.available) {
+    return openXrChatWindow(context, session);
+  }
+  provider.resumeSession(session.id, serverId: session.serverId);
 }
 
 /// The chat window. Its theme takes the active session's backend color, so
@@ -1660,6 +1700,13 @@ class _ChatScreenState extends State<_ChatScreen> {
                             availableSecrets: provider.secretInventory,
                             onLoadMore: provider.loadMoreHistory,
                             onStopTask: provider.stopTask,
+                            onOpenSession: (sessionId) => unawaited(
+                              openSessionFromChat(
+                                context,
+                                sessionId: sessionId,
+                                serverId: provider.activeSessionServerId,
+                              ),
+                            ),
                             onBackgroundTask: provider.canBackgroundClaudeTasks
                                 ? provider.backgroundTask
                                 : null,

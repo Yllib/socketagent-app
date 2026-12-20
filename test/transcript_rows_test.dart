@@ -40,6 +40,21 @@ void main() {
     expect(messages.last.textContent, 'Done.');
   });
 
+  test('a message from another chat shows as its card, not a user bubble', () {
+    final messages = messagesFromTranscriptRows([
+      _row(1, 'user', {
+        'content':
+            '[Message from the agent in "Triage" (session s9) on this computer, '
+            'sent through SocketAgent. It is not from the user.]\n\nDone.',
+      }),
+    ]);
+    final card = messages.single;
+    expect(card.type, MessageType.taskNotification);
+    expect(card.toolName, 'session_message');
+    expect(card.textContent, 'Triage: Done.');
+    expect(card.toolInput?['sessionId'], 's9');
+  });
+
   test('an answered question replaces the open one', () {
     final question = {
       'questionId': 'q1',

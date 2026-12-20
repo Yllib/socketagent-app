@@ -93,6 +93,9 @@ class ChatView extends StatefulWidget {
   final VoidCallback? onLoadMore;
   final void Function(String taskId)? onStopTask;
 
+  /// Opens another session, such as the chat that sent a session message.
+  final void Function(String sessionId)? onOpenSession;
+
   /// Moves a running Bash command or subagent to the background by tool use
   /// id. Null when the session's server cannot.
   final ValueChanged<String>? onBackgroundTask;
@@ -161,6 +164,7 @@ class ChatView extends StatefulWidget {
     this.availableSecrets = const [],
     this.onLoadMore,
     this.onStopTask,
+    this.onOpenSession,
     this.onBackgroundTask,
     this.onDismissTodos,
     this.showCodexPlan = true,
@@ -2015,8 +2019,12 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
     final isDelegationQuestion = status == 'delegation_question';
     final isScheduledTask = status == 'ScheduleTask';
     final isScheduledReminder = status == 'scheduled_reminder';
+    final isSessionMessage = status == 'session_message';
     // A card standing in for a prompt the server sent opens its full text.
     final detail = msg.toolInput?['detail'];
+    // A session message's card can open the chat that sent it.
+    final sender = msg.toolInput?['sessionId'];
+    final openSession = widget.onOpenSession;
     final originToolUseId = msg.originToolUseId ?? msg.parentToolUseId;
     final slashCommandId = originToolUseId ?? msg.toolUseId ?? '';
     final isSlashCommand = slashCommandId.startsWith('codex_slash_');
@@ -2068,6 +2076,10 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
       icon = Icons.alarm;
       color = context.palette.shade(Colors.blue, 300);
       bgColor = Colors.blue.shade900.withAlpha(50);
+    } else if (isSessionMessage) {
+      icon = Icons.forum_outlined;
+      color = context.palette.shade(Colors.purple, 300);
+      bgColor = Colors.purple.shade900.withAlpha(40);
     } else if (isOldModel) {
       icon = Icons.warning_amber_rounded;
       color = context.palette.shade(Colors.amber, 300);
@@ -2107,10 +2119,16 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
             ? 'QUESTION'
             : isScheduledTask
             ? 'TASK'
+            : isSessionMessage
+            ? 'MESSAGE'
             : 'REMINDER',
         text: msg.textContent,
         markdown: detail,
         serverId: widget.serverId,
+        onOpen: sender is String && openSession != null
+            ? () => openSession(sender)
+            : null,
+        openTooltip: 'Open that chat',
       );
     }
 

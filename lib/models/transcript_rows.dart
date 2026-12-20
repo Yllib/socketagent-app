@@ -65,6 +65,18 @@ List<ChatMessage> messagesFromTranscriptRows(List<Map<String, dynamic>> rows) {
         if (content.isNotEmpty) add(ChatMessage.error(content), row);
       case 'user':
         final prompt = parseUserPrompt(content, decodeSecret: _decodeSecret);
+        // A prompt the server sent, such as a message from another chat,
+        // shows as its card.
+        for (final (index, notice) in prompt.notices.indexed) {
+          if (notice.detail == null) continue;
+          add(
+            promptNoticeMessage(
+              notice,
+              '${notice.toolName}_${row['entryId'] ?? row['uuid']}_$index',
+            ),
+            row,
+          );
+        }
         if (prompt.hidden ||
             (prompt.text.isEmpty && prompt.attachments.isEmpty)) {
           break;

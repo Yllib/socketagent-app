@@ -101,6 +101,18 @@ class _XrSideChatState extends State<XrSideChat> {
                           condensedToolUsage: condensed,
                           todos: _chat.todos,
                           showCodexPlan: false,
+                          onOpenSession: (sessionId) {
+                            final session = _provider.sessions
+                                .where(
+                                  (s) =>
+                                      s.id == sessionId &&
+                                      s.serverId == widget.serverId,
+                                )
+                                .firstOrNull;
+                            if (session != null) {
+                              unawaited(openXrChatWindow(context, session));
+                            }
+                          },
                           onAnswer: (questionId, answers) => unawaited(
                             _provider.answerSideQuestion(
                               _chat,
