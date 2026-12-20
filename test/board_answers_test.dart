@@ -200,9 +200,8 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    Future<void> approve(WidgetTester tester, String title, String id) async {
-      await tester.tap(find.text(title));
-      await tester.pumpAndSettle();
+    /// One tap on the closed card, without opening it.
+    Future<void> approve(WidgetTester tester, String id) async {
       await tester.tap(find.byKey(Key('reply-yes-$id')));
       await tester.pumpAndSettle();
     }
@@ -214,8 +213,8 @@ void main() {
       tester,
     ) async {
       await openBoard(tester);
-      await approve(tester, 'Ship 2.4', 'c_ship');
-      await approve(tester, 'Release notes', 'c_notes');
+      await approve(tester, 'c_ship');
+      await approve(tester, 'c_notes');
       expect(
         find.text('Approved  saved, not sent', findRichText: true),
         findsWidgets,
@@ -256,8 +255,8 @@ void main() {
         ),
       );
       await openBoard(tester, chatId: 's2');
-      await approve(tester, 'Ship 2.4', 'c_ship');
-      await approve(tester, 'Pricing', 'c_free');
+      await approve(tester, 'c_ship');
+      await approve(tester, 'c_free');
       await tester.tap(find.byKey(const Key('board-send-all')));
       await tester.pumpAndSettle();
       expect(provider.sent, hasLength(1));
@@ -278,8 +277,8 @@ void main() {
         ),
       );
       await openBoard(tester);
-      await approve(tester, 'Ship 2.4', 'c_ship');
-      await approve(tester, 'Pricing', 'c_free');
+      await approve(tester, 'c_ship');
+      await approve(tester, 'c_free');
       await tester.tap(find.byKey(const Key('board-send-all')));
       await tester.pumpAndSettle();
       expect(provider.sent.single.$1, 's1');
@@ -291,7 +290,7 @@ void main() {
       tester,
     ) async {
       await openBoard(tester);
-      await approve(tester, 'Ship 2.4', 'c_ship');
+      await approve(tester, 'c_ship');
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(find.text('Send 1 answer?'), findsOneWidget);
@@ -305,7 +304,7 @@ void main() {
       await tester.tap(find.text('open board'));
       await tester.pumpAndSettle();
       expect(find.text('1 answer saved, not sent'), findsOneWidget);
-      await approve(tester, 'Release notes', 'c_notes');
+      await approve(tester, 'c_notes');
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(find.text('Send 2 answers?'), findsOneWidget);

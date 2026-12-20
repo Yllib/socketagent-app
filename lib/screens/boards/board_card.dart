@@ -10,7 +10,8 @@ import 'board_markdown.dart';
 import 'board_style.dart';
 
 /// One card on a board. Closed, it shows the title, what it asks or its
-/// latest note, and who it waits on. Tapping opens it in place: full notes
+/// latest note, and who it waits on. A closed card that asks for a yes or
+/// no carries the two buttons. Tapping opens it in place: full notes
 /// (tap to edit), the ask with its button, links, history, and the moves.
 class BoardCardView extends StatefulWidget {
   const BoardCardView({
@@ -176,6 +177,9 @@ class _Summary extends StatelessWidget {
     final p = context.palette;
     final done = kind == StatusKind.done;
     final ask = card.ask;
+    final asks = !open && ask != null && !done;
+    // A yes or no is answered right on the closed card.
+    final quick = asks && card.reply == null && !ask.kind.needsText;
     final preview = card.notes.trim().split('\n').first;
     final chatLinks = card.links.where((l) => l.kind == LinkKind.session);
     final otherLinks = card.links.length - chatLinks.length;
@@ -203,7 +207,13 @@ class _Summary extends StatelessWidget {
             Expanded(
               child: Text(
                 card.title,
-                maxLines: open ? null : 2,
+                // The question is what the user answers, so it gets the
+                // room and the title gives way.
+                maxLines: open
+                    ? null
+                    : asks
+                    ? 1
+                    : 2,
                 overflow: open ? null : TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 14.5,
@@ -229,7 +239,7 @@ class _Summary extends StatelessWidget {
             ),
           ],
         ),
-        if (!open && ask != null && !done) ...[
+        if (asks) ...[
           const SizedBox(height: 6),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -242,13 +252,9 @@ class _Summary extends StatelessWidget {
               Expanded(
                 child: Text(
                   ask.text,
-                  maxLines: 2,
+                  maxLines: 6,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.35,
-                    color: p.textSecondary,
-                  ),
+                  style: TextStyle(fontSize: 13, height: 1.35, color: p.text),
                 ),
               ),
             ],
@@ -269,9 +275,35 @@ class _Summary extends StatelessWidget {
             style: TextStyle(fontSize: 13, height: 1.35, color: p.textMuted),
           ),
         ],
-        if (meta.isNotEmpty && !open) ...[
-          const SizedBox(height: 8),
-          Wrap(spacing: 14, runSpacing: 4, children: meta),
+        if (!open && (meta.isNotEmpty || quick)) ...[
+          SizedBox(height: quick ? 4 : 8),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final details = Wrap(spacing: 14, runSpacing: 4, children: meta);
+              if (!quick) return details;
+              final buttons = BoardReplyControls(
+                card: card,
+                ask: ask,
+                actions: actions,
+              );
+              // A narrow desktop column has no room for both side by side.
+              if (constraints.maxWidth < 320) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    details,
+                    Align(alignment: Alignment.centerRight, child: buttons),
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: details),
+                  buttons,
+                ],
+              );
+            },
+          ),
         ],
       ],
     );
@@ -526,7 +558,7 @@ class BoardReplyControls extends StatelessWidget {
     );
     final reply = card.reply;
     if (reply == null) {
-      if (ask.kind == AskKind.decide || ask.kind == AskKind.answer) {
+      if (ask.kind.needsText) {
         return FilledButton(
           key: Key('reply-answer-${card.id}'),
           onPressed: () => unawaited(actions.editReply(card)),
@@ -536,6 +568,12 @@ class BoardReplyControls extends StatelessWidget {
       }
       CardReply choice(bool approved) =>
           CardReply(text: '', at: DateTime.now(), approved: approved);
+      // A button says what tapping it does; the verdict says what was done.
+      String label(bool approved) => ask.kind == AskKind.send
+          ? choice(approved).verdict(ask.kind)
+          : approved
+          ? 'Approve'
+          : 'Decline';
       return Wrap(
         spacing: 6,
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -547,13 +585,13 @@ class BoardReplyControls extends StatelessWidget {
               foregroundColor: p.textSecondary,
               visualDensity: VisualDensity.compact,
             ),
-            child: Text(choice(false).verdict(ask.kind)),
+            child: Text(label(false)),
           ),
           FilledButton(
             key: Key('reply-yes-${card.id}'),
             onPressed: () => actions.saveReply(card, choice(true)),
             style: filled,
-            child: Text(choice(true).verdict(ask.kind)),
+            child: Text(label(true)),
           ),
         ],
       );

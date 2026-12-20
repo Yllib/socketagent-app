@@ -124,6 +124,10 @@ enum AskKind {
 
   const AskKind(this.label);
   final String label;
+
+  /// Whether the answer is the user's own words. Approve and send take one
+  /// tap, yes or no.
+  bool get needsText => this == decide || this == answer;
 }
 
 /// The exact thing a card asks of the user, and the chat that asked.
@@ -554,8 +558,9 @@ class ProjectBoard {
   BoardStatus statusOf(BoardCard card) => status(card.status) ?? statuses.first;
 
   /// Cards in [statusKey], newest change first, without done cards past
-  /// [doneHiddenAfter]. Cards waiting on the user keep their place instead,
-  /// newest arrival first, so answering one doesn't move it out of view.
+  /// [doneHiddenAfter]. Cards waiting on the user are grouped by what they
+  /// ask, in [AskKind] order, so the one-tap answers come first. Inside a
+  /// group the longest wait is on top, and answering a card doesn't move it.
   List<BoardCard> cardsIn(String statusKey, {DateTime? now}) {
     final at = now ?? DateTime.now();
     final list = cards.where((c) {
@@ -564,7 +569,11 @@ class ProjectBoard {
           at.difference(c.statusSince) < doneHiddenAfter;
     }).toList();
     if (status(statusKey)?.kind == StatusKind.user) {
-      list.sort((a, b) => b.statusSince.compareTo(a.statusSince));
+      int group(BoardCard c) => c.ask?.kind.index ?? AskKind.values.length;
+      list.sort((a, b) {
+        final byKind = group(a).compareTo(group(b));
+        return byKind != 0 ? byKind : a.statusSince.compareTo(b.statusSince);
+      });
     } else {
       list.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     }

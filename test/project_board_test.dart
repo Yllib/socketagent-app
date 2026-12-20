@@ -104,7 +104,40 @@ void main() {
         arrived('b', DateTime(2026, 11, 2), DateTime(2026, 11, 2)),
       ],
     );
-    expect(board.cardsIn('needs_you').map((c) => c.id), ['b', 'a']);
+    expect(board.cardsIn('needs_you').map((c) => c.id), ['a', 'b']);
+  });
+
+  test('cards waiting on the user group by ask, longest wait first', () {
+    BoardCard asking(String id, AskKind? kind, int day) => BoardCard(
+      id: id,
+      title: 'Card $id',
+      status: 'needs_you',
+      ask: kind == null ? null : CardAsk(kind, 'Question $id?'),
+      createdAt: DateTime(2026, 11, day),
+      updatedAt: DateTime(2026, 11, day),
+      history: [
+        CardMove(at: DateTime(2026, 11, day), by: 'Agent', to: 'needs_you'),
+      ],
+    );
+    final board = ProjectBoard(
+      projectId: 'p_1',
+      cards: [
+        asking('old-decision', AskKind.decide, 1),
+        asking('no-ask', null, 2),
+        asking('new-send', AskKind.send, 9),
+        asking('old-send', AskKind.send, 3),
+        asking('question', AskKind.answer, 4),
+        asking('approval', AskKind.approve, 8),
+      ],
+    );
+    expect(board.cardsIn('needs_you').map((c) => c.id), [
+      'approval',
+      'old-send',
+      'new-send',
+      'old-decision',
+      'question',
+      'no-ask',
+    ]);
   });
 
   test('done cards drop out of lists after 30 days', () {

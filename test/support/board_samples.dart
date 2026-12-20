@@ -167,6 +167,78 @@ List<BoardCard> sampleBoardCards({String? sessionId, DateTime? now}) {
   ];
 }
 
+/// A long Needs you list for `boards_render_test.dart`: routine sends that
+/// arrived today on top of decisions that have waited for weeks.
+List<BoardCard> sampleNeedsYouCards({String? sessionId, DateTime? now}) {
+  final at = now ?? DateTime.now();
+  var n = 0;
+  BoardCard card(String title, AskKind kind, String ask, Duration waited) {
+    final since = at.subtract(waited);
+    n++;
+    return BoardCard(
+      id: 'c_needs$n',
+      title: title,
+      status: 'needs_you',
+      detail: 'The full drafted text.',
+      ask: CardAsk(kind, ask, sessionId: sessionId),
+      links: [if (sessionId != null) CardLink(LinkKind.session, sessionId)],
+      history: [CardMove(at: since, by: 'Agent', to: 'needs_you')],
+      createdAt: since,
+      updatedAt: since,
+    );
+  }
+
+  return [
+    card(
+      'Slack: the four covers for order 2291 are already in inventory (Eli)',
+      AskKind.send,
+      'Send Eli the follow-up asking him to close the Nov 16 stock order, '
+          'since the four covers it lists were received on the earlier one?',
+      const Duration(hours: 3),
+    ),
+    card(
+      'Reply to Dana about the rate limit',
+      AskKind.send,
+      'Send the drafted reply to Dana in the support thread?',
+      const Duration(hours: 3),
+    ),
+    card(
+      'Approve the 2.4 release notes',
+      AskKind.approve,
+      'Publish the 2.4 release notes as drafted?',
+      const Duration(hours: 5),
+    ),
+    card(
+      'Shop display: reload the page or leave it',
+      AskKind.decide,
+      'The speed fix went live a month ago but nobody confirmed the display '
+          'was reloaded, and it can\'t be checked from here. Close this card, '
+          'or ask someone at the shop to reload it?',
+      const Duration(days: 1),
+    ),
+    card(
+      'Which address do warranty emails come from',
+      AskKind.answer,
+      'Which address should warranty replies be sent from?',
+      const Duration(days: 4),
+    ),
+    card(
+      'Pick a retry policy for webhooks',
+      AskKind.decide,
+      'Retry failed webhooks 5 times over an hour, or 10 times over a day?',
+      const Duration(days: 9),
+    ),
+    card(
+      'Dealer portal: who can see wholesale prices before a dealer is '
+          'approved',
+      AskKind.decide,
+      'Show wholesale prices to every signed-in dealer, or only after you '
+          'approve the account?',
+      const Duration(days: 18),
+    ),
+  ];
+}
+
 const _releaseNotes = """
 ## What's new in 2.4
 

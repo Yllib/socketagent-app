@@ -382,11 +382,11 @@ class _BoardViewState extends State<BoardView> {
                 : () => unawaited(actions.create(statusKey: status.key)),
           ),
           if (!_collapsed.contains(status.key))
-            for (final card in board.cardsIn(status.key))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: _cardView(card, board, actions),
-              ),
+            ..._cardRows(
+              status,
+              board.cardsIn(status.key),
+              (card) => _cardView(card, board, actions),
+            ),
         ],
       ],
     );
@@ -642,6 +642,64 @@ class _SectionHeader extends StatelessWidget {
   }
 }
 
+/// The cards of [status] as list rows, in the order given. A status that
+/// waits on the user labels each kind of ask when it holds more than one,
+/// so the yes-or-no cards can be cleared in one pass.
+List<Widget> _cardRows(
+  BoardStatus status,
+  List<BoardCard> cards,
+  Widget Function(BoardCard) cardBuilder,
+) {
+  final kinds = {for (final card in cards) card.ask?.kind};
+  final labelled = status.kind == StatusKind.user && kinds.length > 1;
+  return [
+    for (final (i, card) in cards.indexed) ...[
+      if (labelled && (i == 0 || cards[i - 1].ask?.kind != card.ask?.kind))
+        _AskGroupLabel(
+          kind: card.ask?.kind,
+          count: cards.where((c) => c.ask?.kind == card.ask?.kind).length,
+        ),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: cardBuilder(card),
+      ),
+    ],
+  ];
+}
+
+/// Names one kind of ask above its cards, with how many there are.
+class _AskGroupLabel extends StatelessWidget {
+  const _AskGroupLabel({required this.kind, required this.count});
+
+  /// Null for cards that ask nothing.
+  final AskKind? kind;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 0, 8),
+      child: Row(
+        children: [
+          Icon(kind?.icon ?? Icons.remove, size: 14, color: p.peach),
+          const SizedBox(width: 8),
+          Text(
+            kind?.label ?? 'No question',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: p.textSecondary,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text('$count', style: TextStyle(fontSize: 12.5, color: p.textMuted)),
+        ],
+      ),
+    );
+  }
+}
+
 /// One status as a column, and a drop target for dragged cards.
 class _Column extends StatelessWidget {
   const _Column({
@@ -743,12 +801,7 @@ class _Column extends StatelessWidget {
                           style: TextStyle(fontSize: 12.5, color: p.textFaint),
                         ),
                       )
-                    : ListView.separated(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        itemCount: cards.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (_, i) => cardBuilder(cards[i]),
-                      ),
+                    : ListView(children: _cardRows(status, cards, cardBuilder)),
               ),
             ],
           ),

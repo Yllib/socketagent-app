@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:app/config/app_theme.dart';
+import 'package:app/models/project_board.dart';
 import 'package:app/models/session_projects.dart';
 import 'support/board_samples.dart';
 import 'package:app/screens/boards/board_view.dart';
@@ -138,6 +139,10 @@ void main() {
     for (final card in sampleBoardCards().take(3)) {
       store.putCard('p_site', card);
     }
+    store.enable('p_ops');
+    for (final card in sampleNeedsYouCards(sessionId: 's1')) {
+      store.putCard('p_ops', card);
+    }
     BoardStore.shared = store;
   });
 
@@ -173,6 +178,22 @@ void main() {
 
       await tester.tap(find.byIcon(Icons.edit_outlined).first);
       await capture(tester, 'phone-editor-$mode', phoneDpr);
+      await tester.pumpWidget(const SizedBox());
+      // Lets the provider's push registration retry run out.
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('phone needs-you list $mode', (tester) async {
+      await pumpAt(
+        tester,
+        const BoardScreen(projectId: 'p_ops', focusKind: StatusKind.user),
+        size: const Size(412, 1500),
+        dpr: phoneDpr,
+        brightness: brightness,
+      );
+      await capture(tester, 'phone-needs-you-list-$mode', phoneDpr);
+      await tester.tap(find.byKey(const Key('reply-yes-c_needs2')));
+      await capture(tester, 'phone-needs-you-answered-$mode', phoneDpr);
       await tester.pumpWidget(const SizedBox());
       // Lets the provider's push registration retry run out.
       await tester.pump(const Duration(seconds: 2));
