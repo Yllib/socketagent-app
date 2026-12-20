@@ -1176,50 +1176,14 @@ class SessionView implements ChatProvider {
   bool sessionWindowsSupported(String serverId) =>
       _in(() => _provider.sessionWindowsSupported(serverId));
   @override
+  bool serverCapabilitiesKnown(String serverId) =>
+      _in(() => _provider.serverCapabilitiesKnown(serverId));
+  @override
   SessionState openSessionWindow(String serverId, String sessionId) =>
       _in(() => _provider.openSessionWindow(serverId, sessionId));
   @override
   void closeSessionWindow(SessionState state) =>
       _in(() => _provider.closeSessionWindow(state));
-  @override
-  SessionChat sideChat(String serverId, String sessionId) =>
-      _in(() => _provider.sideChat(serverId, sessionId));
-  @override
-  void releaseSideChat(SessionChat chat) =>
-      _in(() => _provider.releaseSideChat(chat));
-  @override
-  void sendSidePrompt(SessionChat chat, String text) =>
-      _in(() => _provider.sendSidePrompt(chat, text));
-  @override
-  bool sideSettingsSupported(SessionChat chat) =>
-      _in(() => _provider.sideSettingsSupported(chat));
-  @override
-  void setSideModel(SessionChat chat, String model) =>
-      _in(() => _provider.setSideModel(chat, model));
-  @override
-  void setSideEffort(SessionChat chat, String effort) =>
-      _in(() => _provider.setSideEffort(chat, effort));
-  @override
-  void setSideThinkingOff(SessionChat chat, bool off) =>
-      _in(() => _provider.setSideThinkingOff(chat, off));
-  @override
-  void setSidePermissionMode(SessionChat chat, String mode) =>
-      _in(() => _provider.setSidePermissionMode(chat, mode));
-  @override
-  List<Map<String, dynamic>> sideModels(SessionChat chat) =>
-      _in(() => _provider.sideModels(chat));
-  @override
-  List<String> sideEffortLevels(SessionChat chat) =>
-      _in(() => _provider.sideEffortLevels(chat));
-  @override
-  void stopSideSession(SessionChat chat) =>
-      _in(() => _provider.stopSideSession(chat));
-  @override
-  Future<void> answerSideQuestion(
-    SessionChat chat,
-    String questionId,
-    Map<String, String> answers,
-  ) => _in(() => _provider.answerSideQuestion(chat, questionId, answers));
   @override
   Future<bool> sendPrompt(String text, {String? priority}) =>
       _in(() => _provider.sendPrompt(text, priority: priority));

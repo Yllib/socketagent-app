@@ -36,7 +36,6 @@ import '../widgets/fleeting_time_left.dart';
 import '../widgets/app_bottom_sheet.dart';
 import '../services/xr_workspace.dart';
 import '../widgets/xr_host.dart';
-import '../widgets/xr_side_chat.dart';
 import '../services/board_store.dart';
 import 'boards/board_view.dart' show BoardScreen;
 import 'package:app/platform/app_platform.dart';

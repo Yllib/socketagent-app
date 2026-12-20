@@ -64,7 +64,6 @@ import '../widgets/second_ticker.dart';
 import '../widgets/app_bottom_sheet.dart';
 import 'package:app/platform/app_platform.dart';
 import '../models/agent_backend.dart';
-import '../widgets/xr_side_chat.dart';
 import '../widgets/xr_host.dart';
 import '../services/xr_workspace.dart';
 

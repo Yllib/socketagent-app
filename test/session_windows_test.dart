@@ -41,6 +41,22 @@ void main() {
     'messagePhase': 'final_answer',
   };
 
+  test('an old server is known to lack window chats once it has said what '
+      'it supports', () async {
+    await withSession((provider, send) async {
+      const server = 'multi-client-server';
+      // Before the computer answers, nothing says it is out of date.
+      expect(provider.serverCapabilitiesKnown(server), isFalse);
+      expect(provider.sessionWindowsSupported(server), isFalse);
+      await send({
+        'type': 'server_capabilities',
+        'backends': ['claude'],
+      });
+      expect(provider.serverCapabilitiesKnown(server), isTrue);
+      expect(provider.sessionWindowsSupported(server), isFalse);
+    });
+  });
+
   test('a window chat gets its own events and names its session', () async {
     final sent = <Map<String, dynamic>>[];
     await withSession((provider, send) async {

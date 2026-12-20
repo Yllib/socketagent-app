@@ -9,7 +9,6 @@ import '../screens/home_screen.dart';
 import '../services/chat_provider.dart';
 import '../services/xr_workspace.dart';
 import 'session_window.dart';
-import 'xr_side_chat.dart';
 
 /// The app's root navigator.
 final appNavigatorKey = GlobalKey<NavigatorState>();
@@ -209,14 +208,7 @@ class _XrWindowFrame extends StatelessWidget {
         chatId: context.read<ChatProvider>().activeSessionId,
       ),
       XrWindowKind.board => const Center(child: Text('No board for this chat')),
-      // The full chat screen when the computer can run chats side by side;
-      // older servers get the reduced side chat.
-      XrWindowKind.chat
-          when context.read<ChatProvider>().sessionWindowsSupported(
-            window.serverId!,
-          ) =>
-        SessionWindow(serverId: window.serverId!, sessionId: window.sessionId!),
-      XrWindowKind.chat => XrSideChat(
+      XrWindowKind.chat => _XrChatWindow(
         serverId: window.serverId!,
         sessionId: window.sessionId!,
       ),
@@ -239,6 +231,68 @@ class _XrWindowFrame extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A chat window's content: the chat screen when the computer can run chats
+/// side by side, and a line asking for an update when its server is too old.
+class _XrChatWindow extends StatelessWidget {
+  const _XrChatWindow({required this.serverId, required this.sessionId});
+
+  final String serverId;
+  final String sessionId;
+
+  @override
+  Widget build(BuildContext context) {
+    final (supported, known, name) = context.select(
+      (ChatProvider provider) => (
+        provider.sessionWindowsSupported(serverId),
+        provider.serverCapabilitiesKnown(serverId),
+        provider.serverConfigs
+            .where((config) => config.id == serverId)
+            .firstOrNull
+            ?.name,
+      ),
+    );
+    if (supported) {
+      return SessionWindow(serverId: serverId, sessionId: sessionId);
+    }
+    final computer = name == null || name.isEmpty ? 'this computer' : name;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          // Nothing is known about a computer until it connects.
+          known
+              ? 'Update $computer to use SocketAgent in XR.'
+              : 'Connecting to $computer',
+          key: const Key('xr-chat-unavailable'),
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: known ? Colors.white : Colors.white70,
+            fontSize: 15,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Opens [session] in its own XR chat window. Tells the user when the
+/// window limit is reached.
+Future<void> openXrChatWindow(BuildContext context, Session session) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final opened = await openXrSessionWindow(
+    context.read<ChatProvider>(),
+    session,
+  );
+  if (opened) return;
+  messenger?.showSnackBar(
+    const SnackBar(
+      content: Text(
+        'Up to ${XrController.maxChatWindows} chat windows. Close one first.',
+      ),
+    ),
+  );
 }
 
 /// An extra window's title bar, for windows other than chats.
