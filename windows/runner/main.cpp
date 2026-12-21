@@ -39,6 +39,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
   flutter::DartProject project(L"data");
+  // Impeller, the default renderer since Flutter 3.47, redraws the whole
+  // window on every frame. Measured on this app, one frame cost its drawing
+  // thread 4.7 ms against 1.4 ms on Skia, which made a small spinner use 8%
+  // of a core. Recheck when Flutter changes its Windows renderer.
+  project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
