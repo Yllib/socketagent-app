@@ -67,9 +67,7 @@ List<SessionFolder> buildSessionFolders(
     folder.folders
       ..clear()
       ..addAll(children.map(finish));
-    folder.sessions.sort(
-      (a, b) => sessionTreeLastActive(b).compareTo(sessionTreeLastActive(a)),
-    );
+    folder.sessions.sort((a, b) => b.lastActive.compareTo(a.lastActive));
     return folder;
   }
 

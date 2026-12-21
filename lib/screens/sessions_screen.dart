@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/account_crypto.dart';
@@ -139,6 +140,33 @@ class _SessionsTabState extends State<SessionsTab> {
   final Set<String> _toggledFolders = {};
   static const _collapsedProjectsKey = 'session_list_collapsed_projects';
   static const _toggledFoldersKey = 'session_list_toggled_folders';
+
+  /// Session rows already built, by root chat. [_sessionRow] reuses a row
+  /// while its chats are unchanged, so one chat changing rebuilds one row
+  /// instead of every row on screen. Everything else a row reads empties the
+  /// cache: this widget's own state, the open tabs, the theme, the minute
+  /// (rows show "5m ago") and [_shellOf].
+  final _rowCache = <String, ({List<Object?> inputs, Widget row})>{};
+  List<Object?> _rowCacheShell = const [];
+  int _rowCacheMinute = 0;
+
+  @override
+  void setState(VoidCallback fn) {
+    _rowCache.clear();
+    super.setState(fn);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _rowCache.clear();
+  }
+
+  @override
+  void didUpdateWidget(SessionsTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _rowCache.clear();
+  }
 
   @override
   void initState() {
@@ -1848,43 +1876,8 @@ class _SessionsTabState extends State<SessionsTab> {
       buildSessionForest(provider.sessions),
       (session) => _matchesSessionFilters(provider, session),
     );
-    final seen = <String>{};
-    List<SessionTreeNode> take(bool Function(SessionTreeNode node) predicate) {
-      final result = <SessionTreeNode>[];
-      for (final node in forest) {
-        final key = _sessionKey(node.session);
-        if (seen.contains(key) || !predicate(node)) continue;
-        seen.add(key);
-        result.add(node);
-      }
-      return result;
-    }
-
     final byProject = _view == SessionListView.projects;
     final projects = provider.sessionProjects;
-    String? projectOf(SessionTreeNode node) =>
-        byProject ? projects.projectOf(node.session.id) : null;
-    final workingProjects = {
-      for (final node in forest)
-        if (node.isRunning) ?projectOf(node),
-    };
-    final working = take((node) => node.isRunning && projectOf(node) == null)
-      ..sort(compareWorkingSessionTreesByStart);
-    // In the projects view a pinned chat in a project stays in its project,
-    // at the top, so Pinned holds only chats that aren't in one.
-    bool isPinned(SessionTreeNode node) =>
-        node.sessions.any((session) => provider.isSessionPinned(session.id));
-    final pinned = take(
-      (node) =>
-          (!byProject || projects.projectOf(node.session.id) == null) &&
-          isPinned(node),
-    );
-    int newestFirst(SessionTreeNode left, SessionTreeNode right) =>
-        sessionTreeLastActive(right).compareTo(sessionTreeLastActive(left));
-    int pinnedThenNewest(SessionTreeNode left, SessionTreeNode right) {
-      final pin = (isPinned(left) ? 0 : 1) - (isPinned(right) ? 0 : 1);
-      return pin != 0 ? pin : newestFirst(left, right);
-    }
 
     // Most recently worked on first; empty projects last, by name.
     final latest = <String, DateTime>{};
@@ -1904,19 +1897,61 @@ class _SessionsTabState extends State<SessionsTab> {
         if (left != null || right != null) return left == null ? 1 : -1;
         return a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
+
+    // One pass puts each chat in its section. A chat in a project goes
+    // there, in the projects view. Any other goes to Working when it runs,
+    // else Pinned when it is pinned, else Recent. So in the projects view a
+    // pinned chat in a project stays in its project, at the top.
+    final working = <SessionTreeNode>[];
+    final pinned = <SessionTreeNode>[];
+    final recent = <SessionTreeNode>[];
+    final inProject = {
+      for (final project in projectOrder) project.id: <SessionTreeNode>[],
+    };
+    final pinnedNodes = Set<SessionTreeNode>.identity();
+    final workingProjects = <String>{};
+    final seen = <String>{};
+    for (final node in forest) {
+      if (!seen.add(_sessionKey(node.session))) continue;
+      final isPinned = node.sessions.any(
+        (session) => provider.isSessionPinned(session.id),
+      );
+      if (isPinned) pinnedNodes.add(node);
+      final project = byProject ? projects.projectOf(node.session.id) : null;
+      if (project == null) {
+        (node.isRunning
+                ? working
+                : isPinned
+                ? pinned
+                : recent)
+            .add(node);
+        continue;
+      }
+      if (node.isRunning) workingProjects.add(project);
+      (inProject[project] ?? recent).add(node);
+    }
+
+    int newestFirst(SessionTreeNode left, SessionTreeNode right) =>
+        right.lastActive.compareTo(left.lastActive);
+    int pinnedThenNewest(SessionTreeNode left, SessionTreeNode right) {
+      final pin =
+          (pinnedNodes.contains(left) ? 0 : 1) -
+          (pinnedNodes.contains(right) ? 0 : 1);
+      return pin != 0 ? pin : newestFirst(left, right);
+    }
+
+    working.sort(compareWorkingSessionTreesByStart);
+    recent.sort(newestFirst);
     final projectSections = <_SessionSection>[
       if (byProject)
         for (final project in projectOrder)
           (
             title: project.name,
-            roots: take(
-              (node) => projects.projectOf(node.session.id) == project.id,
-            )..sort(pinnedThenNewest),
+            roots: inProject[project.id]!..sort(pinnedThenNewest),
             projectId: project.id,
             working: workingProjects.contains(project.id),
           ),
     ];
-    final recent = take((node) => true)..sort(newestFirst);
     return [
       (title: 'Working', roots: working, projectId: null, working: true),
       ...projectSections.where((section) => section.working),
@@ -1995,7 +2030,7 @@ class _SessionsTabState extends State<SessionsTab> {
           final node = sectionRoots[i];
           children.add((
             key: ValueKey('session-${_sessionKey(node.session)}'),
-            build: () => _buildSessionTreeNode(context, node),
+            build: () => _sessionRow(context, node),
           ));
           if (i != sectionRoots.length - 1) {
             children.add((
@@ -2119,11 +2154,7 @@ class _SessionsTabState extends State<SessionsTab> {
       final node = roots[i];
       children.add((
         key: ValueKey('session-${_sessionKey(node.session)}'),
-        build: () => _treeGuides(
-          levels,
-          _buildSessionTreeNode(context, node),
-          pad: true,
-        ),
+        build: () => _treeGuides(levels, _sessionRow(context, node), pad: true),
       ));
       if (i != roots.length - 1) {
         children.add((
@@ -2608,24 +2639,34 @@ class _SessionsTabState extends State<SessionsTab> {
     final workspace = context.read<DesktopWorkspaceController>();
     return ListenableBuilder(
       listenable: Listenable.merge([workspace.tabs, workspace.popouts]),
-      builder: (context, _) => _buildList(context),
+      builder: (context, _) {
+        _rowCache.clear();
+        return _buildList(context);
+      },
     );
   }
+
+  /// Everything the list reads from the provider besides the chats
+  /// themselves.
+  List<Object?> _shellOf(ChatProvider provider) => [
+    provider.activeSessionId,
+    provider.activeSessionServerId,
+    provider.activeServerId,
+    provider.connectionStatus,
+    provider.isLoadingSessionCache,
+    for (final config in provider.serverConfigs) ...[
+      config,
+      provider.connMgr.statusOf(config.id),
+      provider.deviceAuthFor(config.id),
+      ...provider.backendsForServer(config.id),
+    ],
+    ...provider.sessionProjects.sorted,
+  ];
 
   Widget _buildList(BuildContext context) {
     return Selector<ChatProvider, List<Object?>>(
       selector: (context, provider) => [
-        provider.activeSessionId,
-        provider.activeSessionServerId,
-        provider.activeServerId,
-        provider.connectionStatus,
-        provider.isLoadingSessionCache,
-        for (final config in provider.serverConfigs) ...[
-          config,
-          provider.connMgr.statusOf(config.id),
-          provider.deviceAuthFor(config.id),
-          [...provider.backendsForServer(config.id)],
-        ],
+        ..._shellOf(provider),
         for (final session in provider.sessions)
           (
             session,
@@ -2633,10 +2674,18 @@ class _SessionsTabState extends State<SessionsTab> {
             provider.isNotifEnabled(session.id),
             provider.sessionProjects.projectOf(session.id),
           ),
-        for (final project in provider.sessionProjects.sorted) project,
       ],
       builder: (context, selection, _) {
         final provider = context.read<ChatProvider>();
+        final shell = _shellOf(provider);
+        final minute =
+            DateTime.now().millisecondsSinceEpoch ~/
+            Duration.millisecondsPerMinute;
+        if (minute != _rowCacheMinute || !listEquals(shell, _rowCacheShell)) {
+          _rowCache.clear();
+          _rowCacheShell = shell;
+          _rowCacheMinute = minute;
+        }
         final configs = provider.serverConfigs;
 
         // No servers configured — show onboarding
@@ -4265,6 +4314,25 @@ class _SessionsTabState extends State<SessionsTab> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(const SnackBar(content: Text('Codex rollback requested')));
+  }
+
+  /// The row for a root chat and the agent chats under it, from
+  /// [_rowCache] when nothing it shows has changed.
+  Widget _sessionRow(BuildContext context, SessionTreeNode node) {
+    final provider = context.read<ChatProvider>();
+    final inputs = <Object?>[
+      for (final session in node.sessions) ...[
+        session,
+        provider.isSessionPinned(session.id),
+        provider.isSessionWaitingOnAgent(session),
+      ],
+    ];
+    final key = _sessionKey(node.session);
+    final cached = _rowCache[key];
+    if (cached != null && listEquals(cached.inputs, inputs)) return cached.row;
+    final row = _buildSessionTreeNode(context, node);
+    _rowCache[key] = (inputs: inputs, row: row);
+    return row;
   }
 
   Widget _buildSessionTreeNode(

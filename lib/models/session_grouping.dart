@@ -1,8 +1,11 @@
 import 'message.dart';
 import 'session_sorting.dart';
 
+/// A chat and the helper chats under it. The values below cover the whole
+/// tree and are worked out once: the session list sorts by them, and walking
+/// every tree on each comparison was most of what a list update cost.
 class SessionTreeNode {
-  const SessionTreeNode(this.session, [this.children = const []]);
+  SessionTreeNode(this.session, [this.children = const []]);
 
   final Session session;
   final List<SessionTreeNode> children;
@@ -14,8 +17,20 @@ class SessionTreeNode {
     }
   }
 
-  int get sessionCount => sessions.length;
-  bool get isRunning => sessions.any((item) => item.running);
+  late final int sessionCount = children.fold(
+    1,
+    (count, child) => count + child.sessionCount,
+  );
+
+  late final bool isRunning =
+      session.running || children.any((child) => child.isRunning);
+
+  /// When any chat in the tree was last active.
+  late final DateTime lastActive = children.fold(
+    session.lastActive,
+    (latest, child) =>
+        child.lastActive.isAfter(latest) ? child.lastActive : latest,
+  );
 }
 
 /// Builds a server-scoped delegation forest while preserving input order.
@@ -90,10 +105,6 @@ List<SessionTreeNode> filterSessionForest(
 
   return roots.map(filterNode).whereType<SessionTreeNode>().toList();
 }
-
-DateTime sessionTreeLastActive(SessionTreeNode node) => node.sessions
-    .map((session) => session.lastActive)
-    .reduce((left, right) => left.isAfter(right) ? left : right);
 
 DateTime workingSessionTreeStartedAt(SessionTreeNode node) {
   final running = node.sessions.where((session) => session.running).toList();

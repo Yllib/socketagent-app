@@ -1157,6 +1157,9 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   List<ServerConfig> _serverConfigs = [];
   // Per-server session lists, merged into _sessions
   final Map<String, List<Session>> _perServerSessions = {};
+  // Per-server parsed session rows, so a list update re-parses only the rows
+  // that changed and every other Session keeps its identity.
+  final Map<String, SessionListMemo> _sessionListMemos = {};
   // Per-server installed plugin names (from status_sync)
   final Map<String, List<String>> _serverPlugins = {};
   final Map<String, int> _serverSecretManagementVersions = {};
@@ -3978,6 +3981,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
     _serverPushCapabilities.remove(serverId);
     _perServerSessions.remove(serverId);
+    _sessionListMemos.remove(serverId);
     _perServerScheduledTasks.remove(serverId);
     _scheduledTaskLoadedRevisions.remove(serverId);
     _scheduledTaskRefreshRetries.remove(serverId)?.cancel();
@@ -16346,12 +16350,14 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
           session.id: session.runStats,
     };
     final connectionRevision = _sessionListConnectionRevisions[serverId];
-    final loaded = await loadSessionList(
-      rawSessions,
-      server: serverConfig,
-      serverId: serverId,
-      previousRunStats: previousRunStats,
-    );
+    final loaded = await _sessionListMemos
+        .putIfAbsent(serverId ?? '', SessionListMemo.new)
+        .load(
+          rawSessions,
+          server: serverConfig,
+          serverId: serverId,
+          previousRunStats: previousRunStats,
+        );
     if (_outgoingDisposed ||
         connectionRevision != _sessionListConnectionRevisions[serverId] ||
         (serverConfig != null &&
