@@ -77,6 +77,19 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a collapsed sidebar stops its animations', (tester) async {
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await show(tester);
+    bool sidebarTicks() => TickerMode.valuesOf(
+      tester.element(find.text('Session list', skipOffstage: false)),
+    ).enabled;
+    expect(sidebarTicks(), isTrue);
+
+    await tester.tap(find.text('Toggle sessions'));
+    await tester.pumpAndSettle();
+    expect(sidebarTicks(), isFalse);
+  });
+
   testWidgets('narrow windows show one pane and a selection returns to chat', (
     tester,
   ) async {

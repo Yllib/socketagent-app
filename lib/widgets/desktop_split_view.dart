@@ -97,16 +97,22 @@ class _DesktopSplitViewState extends State<DesktopSplitView> {
             left: wide && sidebarVisible ? sidebarWidth + 8 : 0,
             child: Offstage(
               offstage: !contentVisible,
-              child: ExcludeFocus(
-                excluding: !contentVisible || !widget.active,
-                // The chat and the sidebar paint apart, so a cursor blink
-                // or a streamed word in one does not repaint the other.
-                child: RepaintBoundary(
-                  child: widget.conversationBuilder(
-                    context,
-                    widget.active && contentVisible,
-                    sidebarVisible,
-                    toggleSidebar,
+              // Offstage alone leaves animations running, and each of their
+              // steps draws a frame of the whole window. A hidden pane's
+              // spinners stop here.
+              child: TickerMode(
+                enabled: contentVisible,
+                child: ExcludeFocus(
+                  excluding: !contentVisible || !widget.active,
+                  // The chat and the sidebar paint apart, so a cursor blink
+                  // or a streamed word in one does not repaint the other.
+                  child: RepaintBoundary(
+                    child: widget.conversationBuilder(
+                      context,
+                      widget.active && contentVisible,
+                      sidebarVisible,
+                      toggleSidebar,
+                    ),
                   ),
                 ),
               ),
@@ -119,13 +125,16 @@ class _DesktopSplitViewState extends State<DesktopSplitView> {
             width: sidebarWidth,
             child: Offstage(
               offstage: !sidebarVisible,
-              child: ExcludeFocus(
-                excluding: !sidebarVisible || !widget.active,
-                child: RepaintBoundary(
-                  child: Material(
-                    key: const ValueKey('desktop-session-sidebar'),
-                    color: Theme.of(context).colorScheme.surfaceContainerLow,
-                    child: widget.sidebar,
+              child: TickerMode(
+                enabled: sidebarVisible,
+                child: ExcludeFocus(
+                  excluding: !sidebarVisible || !widget.active,
+                  child: RepaintBoundary(
+                    child: Material(
+                      key: const ValueKey('desktop-session-sidebar'),
+                      color: Theme.of(context).colorScheme.surfaceContainerLow,
+                      child: widget.sidebar,
+                    ),
                   ),
                 ),
               ),
