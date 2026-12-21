@@ -56,4 +56,24 @@ void main() {
       });
     },
   );
+
+  test('a long reply previews as its first 200 characters', () async {
+    Map<String, dynamic> reply(String content) => {
+      'role': 'assistant',
+      'content': content,
+      'entryId': 'entry-1',
+      'sessionSeq': 1,
+      'revision': 1,
+    };
+    await withSession((provider, send) async {
+      await send(history([reply('word ' * 2000)]));
+      expect(provider.activeSessionListPreview, 'word ' * 40);
+    });
+    // The preview reads only the start of a reply unless that start is
+    // mostly whitespace.
+    await withSession((provider, send) async {
+      await send(history([reply('${'\n' * 3000}late start')]));
+      expect(provider.activeSessionListPreview, 'late start');
+    });
+  });
 }

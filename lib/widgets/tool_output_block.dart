@@ -350,6 +350,31 @@ class _ToolOutputBlockState extends State<ToolOutputBlock> {
     return shellCommandSummary(input['command'] as String? ?? '');
   }
 
+  // A card rebuilds on every chat update, usually while collapsed. Parsing
+  // its output and diffing its edit run once per change, not once per build.
+  String? _normalizedFrom;
+  String? _normalized;
+  ({String filePath, String oldStr, String newStr})? _editDiffFrom;
+  String? _editDiffText;
+  String? _diffStatsFrom;
+  _DiffStats? _diffStatsValue;
+
+  String _normalizedOutput(String raw) {
+    if (!identical(raw, _normalizedFrom)) {
+      _normalizedFrom = raw;
+      _normalized = normalizeStructuredToolOutput(raw);
+    }
+    return _normalized!;
+  }
+
+  _DiffStats? _cachedDiffStats(String diff) {
+    if (!identical(diff, _diffStatsFrom)) {
+      _diffStatsFrom = diff;
+      _diffStatsValue = _diffStats(diff);
+    }
+    return _diffStatsValue;
+  }
+
   String? get _editDiff {
     if (!_isEditTool) return null;
     final input = widget.message.toolInput;
@@ -358,7 +383,15 @@ class _ToolOutputBlockState extends State<ToolOutputBlock> {
     final oldStr = input['old_string'] as String? ?? '';
     final newStr = input['new_string'] as String? ?? '';
     if (oldStr.isEmpty && newStr.isEmpty) return null;
+    final from = (filePath: filePath, oldStr: oldStr, newStr: newStr);
+    if (from != _editDiffFrom) {
+      _editDiffFrom = from;
+      _editDiffText = _buildEditDiff(filePath, oldStr, newStr);
+    }
+    return _editDiffText;
+  }
 
+  String _buildEditDiff(String filePath, String oldStr, String newStr) {
     final buf = StringBuffer();
     if (filePath.isNotEmpty) {
       buf.writeln('--- $filePath');
@@ -386,9 +419,7 @@ class _ToolOutputBlockState extends State<ToolOutputBlock> {
               : 'Checking Task')
         : rawToolName;
     final rawOutput = widget.message.toolOutput;
-    final output = rawOutput == null
-        ? null
-        : normalizeStructuredToolOutput(rawOutput);
+    final output = rawOutput == null ? null : _normalizedOutput(rawOutput);
     final gotResult = rawOutput != null;
     final hasOutput = output != null && output.isNotEmpty;
     final isStreaming = widget.message.toolStreaming;
@@ -396,7 +427,7 @@ class _ToolOutputBlockState extends State<ToolOutputBlock> {
     final editDiff = _editDiff;
     final patchDiff = _isApplyPatchTool && hasOutput ? output : null;
     final diffSource = patchDiff ?? editDiff;
-    final diffStats = diffSource == null ? null : _diffStats(diffSource);
+    final diffStats = diffSource == null ? null : _cachedDiffStats(diffSource);
 
     final accentColor = widget.greenTheme ? context.palette.green : _toolAccent;
     final showBody = _expanded && !widget.headerOnly;
@@ -787,7 +818,15 @@ class _ToolOutputBlockState extends State<ToolOutputBlock> {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(8),
           child: Image(
-            image: provider,
+            // The card shows at most 300 points high. Decoding a 4K
+            // screenshot at full size would hold about 33 MB for it; the
+            // full-screen view still decodes the original.
+            image: ResizeImage(
+              provider,
+              width: 1600,
+              height: 1600,
+              policy: ResizeImagePolicy.fit,
+            ),
             fit: BoxFit.contain,
             gaplessPlayback: true,
             filterQuality: FilterQuality.medium,

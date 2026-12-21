@@ -2,7 +2,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../models/message.dart';
 import '../screens/home_screen.dart';
 import '../services/chat_provider.dart';
 import '../services/desktop_popouts.dart';
@@ -283,12 +282,32 @@ class _TabStripState extends State<_TabStrip> {
     );
   }
 
+  /// What the strip shows for [tab]: whether it has a session yet, its
+  /// title, and whether that session is working.
+  static _TabLabel _labelOf(ChatProvider provider, DesktopTab tab) {
+    final target = _sessionOf(provider, tab);
+    final session = target == null
+        ? null
+        : provider.sessions
+              .where(
+                (s) =>
+                    s.id == target.sessionId && s.serverId == target.serverId,
+              )
+              .firstOrNull;
+    final title = session?.title.trim() ?? '';
+    return (
+      hasSession: target != null,
+      title: title.isNotEmpty
+          ? title
+          : target == null
+          ? 'New chat'
+          : 'Chat',
+      running: session?.running ?? false,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final provider = context.watch<ChatProvider>();
-    Session? find(String serverId, String id) => provider.sessions
-        .where((s) => s.id == id && s.serverId == serverId)
-        .firstOrNull;
     final tabs = _tabs.tabs;
     _keys.removeWhere((tab, _) => !tabs.contains(tab));
     final accent = Theme.of(context).colorScheme.primary;
@@ -302,28 +321,35 @@ class _TabStripState extends State<_TabStrip> {
           color: Colors.black,
           border: Border(bottom: BorderSide(color: Colors.white12)),
         ),
-        child: ValueListenableBuilder<int?>(
-          valueListenable: widget.popouts.dockHover,
-          builder: (context, hover, _) {
-            Widget marker(int index) => SizedBox(
-              width: 2,
-              child: ColoredBox(
-                color: hover == index ? accent : Colors.transparent,
-              ),
-            );
-            return SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final (i, tab) in tabs.indexed) ...[
-                    marker(i),
-                    _tabFor(context, provider, tab, i, find),
+        // The strip reads only these labels from the provider, so a
+        // streaming reply does not rebuild it.
+        child: Selector<ChatProvider, List<_TabLabel>>(
+          selector: (_, provider) => [
+            for (final tab in tabs) _labelOf(provider, tab),
+          ],
+          builder: (context, labels, _) => ValueListenableBuilder<int?>(
+            valueListenable: widget.popouts.dockHover,
+            builder: (context, hover, _) {
+              Widget marker(int index) => SizedBox(
+                width: 2,
+                child: ColoredBox(
+                  color: hover == index ? accent : Colors.transparent,
+                ),
+              );
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final (i, tab) in tabs.indexed) ...[
+                      marker(i),
+                      _tabFor(tab, i, labels[i]),
+                    ],
+                    marker(tabs.length),
                   ],
-                  marker(tabs.length),
-                ],
-              ),
-            );
-          },
+                ),
+              );
+            },
+          ),
         ),
       ),
     );
@@ -339,41 +365,25 @@ class _TabStripState extends State<_TabStrip> {
     return DesktopTab(serverId, id);
   }
 
-  Widget _tabFor(
-    BuildContext context,
-    ChatProvider provider,
-    DesktopTab tab,
-    int index,
-    Session? Function(String serverId, String id) find,
-  ) {
-    final target = _sessionOf(provider, tab);
-    final session = target == null
-        ? null
-        : find(target.serverId, target.sessionId);
-    final title = _title(
-      session,
-      fallback: target == null ? 'New chat' : 'Chat',
-    );
+  Widget _tabFor(DesktopTab tab, int index, _TabLabel label) {
+    final title = label.title;
     _titles[tab] = title;
     return Listener(
       key: _keyFor(tab),
       onPointerDown: (event) => _onDown(tab, event),
       child: _Tab(
         title: title,
-        onPopOut: target == null ? null : () => _popOut(tab, title),
-        running: session?.running ?? false,
+        onPopOut: label.hasSession ? () => _popOut(tab, title) : null,
+        running: label.running,
         selected: _tabs.selected == index,
         onSelect: () => _tabs.select(index),
         onClose: () => _tabs.close(tab),
       ),
     );
   }
-
-  static String _title(Session? session, {required String fallback}) {
-    final title = session?.title.trim() ?? '';
-    return title.isEmpty ? fallback : title;
-  }
 }
+
+typedef _TabLabel = ({bool hasSession, String title, bool running});
 
 /// One tab: a dot while the session works, its title, and a close button.
 /// Middle-click closes too.

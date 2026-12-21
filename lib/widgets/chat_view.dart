@@ -815,6 +815,9 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
   List<({CondensedChatRow content, String rowKey})> _lastRenderedRows = [];
   List<({CondensedChatRow content, String rowKey})>? _rowsForWidget;
 
+  /// The row list the row key maps were last pruned against.
+  List<({CondensedChatRow content, String rowKey})>? _prunedRows;
+
   /// The [ChatView.hasMoreHistory] the date rows were computed for.
   bool? _timestampsForMoreHistory;
 
@@ -980,18 +983,26 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
 
     // Cards inside an open condensed group have their own row keys. Pruning
     // those every update handed each card a new GlobalKey and remounted it.
-    final activeRowKeys = <String>{};
-    for (final row in _renderRows()) {
-      activeRowKeys.add(row.rowKey);
-      if (row.content case final CondensedWorkRow group) {
-        activeRowKeys.addAll(_condensedChildRowKeys(group, row.rowKey));
+    // The same row list has the same keys, which is every update of a
+    // streaming reply, so there is nothing to prune.
+    final rows = _renderRows();
+    if (!identical(rows, _prunedRows)) {
+      _prunedRows = rows;
+      final activeRowKeys = <String>{};
+      for (final row in rows) {
+        activeRowKeys.add(row.rowKey);
+        if (row.content case final CondensedWorkRow group) {
+          activeRowKeys.addAll(_condensedChildRowKeys(group, row.rowKey));
+        }
       }
+      _messageRowKeys.removeWhere(
+        (rowKey, _) => !activeRowKeys.contains(rowKey),
+      );
+      _taskKeys.removeWhere((rowKey, _) => !activeRowKeys.contains(rowKey));
+      _taskRowKeyByToolUseId.removeWhere(
+        (_, rowKey) => !activeRowKeys.contains(rowKey),
+      );
     }
-    _messageRowKeys.removeWhere((rowKey, _) => !activeRowKeys.contains(rowKey));
-    _taskKeys.removeWhere((rowKey, _) => !activeRowKeys.contains(rowKey));
-    _taskRowKeyByToolUseId.removeWhere(
-      (_, rowKey) => !activeRowKeys.contains(rowKey),
-    );
 
     _scheduleOlderHistoryCheck();
     if (_hasTranscriptTarget) _scheduleTranscriptTargetSeek();

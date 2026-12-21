@@ -125,6 +125,11 @@ void main() {
       same(first),
       same(second),
     ]);
+    // The check that lets an in-order transcript skip the sort agrees with it.
+    final unpositioned = ChatMessage.userText('not yet confirmed');
+    expect(isInTranscriptOrder([second, first]), isFalse);
+    expect(isInTranscriptOrder([first, unpositioned, second]), isTrue);
+    expect(isInTranscriptOrder([first, first]), isTrue);
   });
 
   test('browser cards with reused entry ids keep separate sequences', () {

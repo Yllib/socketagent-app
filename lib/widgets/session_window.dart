@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../screens/home_screen.dart';
 import '../services/chat_provider.dart';
 import '../services/session_state.dart';
+import 'pause_while_hidden.dart';
 
 /// The full chat screen for one session, beside the open chat. It opens a
 /// window chat in ChatProvider and gives the screen below a [SessionView],
@@ -58,11 +59,15 @@ class _SessionWindowState extends State<SessionWindow> {
   Widget build(BuildContext context) =>
       ChangeNotifierProvider<ChatProvider>.value(
         value: _view,
-        child: HomeScreen(
-          embedded: widget.embedded,
-          visible: widget.visible,
-          sidebarVisible: widget.sidebarVisible,
-          onToggleSidebar: widget.onToggleSidebar,
+        // A tab behind another tab would otherwise rebuild its whole chat
+        // on every change to any session.
+        child: PauseWhileHidden<ChatProvider>(
+          child: HomeScreen(
+            embedded: widget.embedded,
+            visible: widget.visible,
+            sidebarVisible: widget.sidebarVisible,
+            onToggleSidebar: widget.onToggleSidebar,
+          ),
         ),
       );
 }

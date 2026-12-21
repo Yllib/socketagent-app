@@ -1341,11 +1341,27 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       } else {
         continue;
       }
-      final cleaned = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+      final cleaned = _previewStart(text);
       if (cleaned.isEmpty) continue;
-      return cleaned.length > 200 ? cleaned.substring(0, 200) : cleaned;
+      return cleaned;
     }
     return null;
+  }
+
+  static final _whitespaceRun = RegExp(r'\s+');
+
+  /// The first 200 characters of [text] with whitespace collapsed. It reads
+  /// only the start of the text, so a long streaming reply costs no more
+  /// than a short one on every update.
+  static String _previewStart(String text) {
+    const limit = 200;
+    final head = text.length > limit * 5 ? text.substring(0, limit * 5) : text;
+    final cleaned = head.replaceAll(_whitespaceRun, ' ').trim();
+    if (cleaned.length >= limit) return cleaned.substring(0, limit);
+    if (identical(head, text)) return cleaned;
+    // Mostly whitespace at the start: read the whole text.
+    final all = text.replaceAll(_whitespaceRun, ' ').trim();
+    return all.length > limit ? all.substring(0, limit) : all;
   }
 
   /// The text a session row shows under its title.
@@ -8321,16 +8337,10 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
 
-    final positionOrdered = orderByTranscriptPosition(_messages);
-    var positionChanged = false;
-    for (var index = 0; index < _messages.length; index++) {
-      if (!identical(_messages[index], positionOrdered[index])) {
-        positionChanged = true;
-        break;
-      }
-    }
-    if (positionChanged) {
-      _messages = positionOrdered;
+    // Nearly every event leaves the transcript in order, so check before
+    // sorting it.
+    if (!isInTranscriptOrder(_messages)) {
+      _messages = orderByTranscriptPosition(_messages);
       notifyListeners();
     }
 

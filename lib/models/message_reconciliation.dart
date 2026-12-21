@@ -208,6 +208,18 @@ bool messageMatchesTranscriptPosition(
   return message.entryId == entryId && message.sessionSeq == sessionSeq.toInt();
 }
 
+/// Whether [orderByTranscriptPosition] would leave [messages] as they are.
+bool isInTranscriptOrder(Iterable<ChatMessage> messages) {
+  int? previous;
+  for (final message in messages) {
+    final sequence = message.sessionSeq;
+    if (sequence == null) continue;
+    if (previous != null && sequence < previous) return false;
+    previous = sequence;
+  }
+  return true;
+}
+
 /// Reorders only messages with authoritative server positions. Unpositioned
 /// local UI cards retain their slots until the server confirms their position.
 List<ChatMessage> orderByTranscriptPosition(Iterable<ChatMessage> messages) {
