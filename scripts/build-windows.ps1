@@ -1,6 +1,9 @@
 # -SkipChecks builds without the analyzer and the Windows test groups. Test
 # packages use it after the full suite ran elsewhere; releases never do.
-param([switch]$SkipChecks)
+# -Profiling makes a profile-mode build for measuring performance and stops
+# before packaging. Run its socketagent.exe from the build folder; it reads
+# engine switches from FLUTTER_ENGINE_SWITCHES and serves the Dart VM service.
+param([switch]$SkipChecks, [switch]$Profiling)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $flutter = 'C:/Users/billy/Downloads/flutter/flutter/bin/flutter.bat'
@@ -31,6 +34,12 @@ if (-not $SkipChecks) {
   if ($LASTEXITCODE) { throw 'Transfer and session UI tests failed' }
   & $flutter test --dart-define=SOCKETAGENT_DISTRIBUTION=windows test/desktop_update_test.dart test/app_distribution_test.dart test/settings_v2_screen_test.dart test/backend_sign_in_test.dart test/codex_sign_in_callback_test.dart
   if ($LASTEXITCODE) { throw 'Desktop update tests failed' }
+}
+if ($Profiling) {
+  & $flutter build windows --profile --dart-define=SOCKETAGENT_DISTRIBUTION=windows
+  if ($LASTEXITCODE) { throw 'Windows profile build failed' }
+  "Profile build: $(Join-Path $root 'build/windows/x64/runner/Profile')"
+  exit 0
 }
 & $flutter build windows --release --dart-define=SOCKETAGENT_DISTRIBUTION=windows
 if ($LASTEXITCODE) { throw 'Windows build failed' }
