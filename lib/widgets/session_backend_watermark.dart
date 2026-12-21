@@ -16,11 +16,17 @@ Color backendColor(AppPalette palette, String? backend) => switch (backend) {
 /// brand variants from the palette so the accent stays readable on white.
 ThemeData backendTheme(BuildContext context, String? backend) {
   final brightness = Theme.of(context).brightness;
-  return appTheme(
-    brightness: brightness,
-    accent: backendColor(AppPalette.of(brightness), backend),
-  );
+  final accent = backendColor(AppPalette.of(brightness), backend);
+  // Building a theme seeds a whole tonal palette, and every session row asks
+  // for one on each rebuild. There are only a few backend and brightness
+  // pairs, so keep each theme once built.
+  return _backendThemes.putIfAbsent((
+    brightness,
+    accent,
+  ), () => appTheme(brightness: brightness, accent: accent));
 }
+
+final _backendThemes = <(Brightness, Color), ThemeData>{};
 
 /// A bundled brand mark stays behind the row without changing its hit targets.
 class SessionBackendWatermark extends StatelessWidget {
@@ -44,15 +50,18 @@ class SessionBackendWatermark extends StatelessWidget {
         width: compact ? 48 : 64,
         height: compact ? 48 : 64,
         child: IgnorePointer(
-          child: Opacity(
-            opacity: .22,
-            child: Image.asset(
-              'assets/backend_logos/${isAgentBackend(backend) ? backend : 'claude'}.png',
-              color: backendColor(context.palette, backend),
-              colorBlendMode: BlendMode.srcIn,
-              fit: BoxFit.contain,
-              excludeFromSemantics: true,
-            ),
+          // The faintness is in the tint's alpha rather than an Opacity
+          // widget, which would draw every row's mark into its own offscreen
+          // layer. The 640 px source is decoded at the size it shows.
+          child: Image.asset(
+            'assets/backend_logos/${isAgentBackend(backend) ? backend : 'claude'}.png',
+            color: _faint(backendColor(context.palette, backend)),
+            colorBlendMode: BlendMode.srcIn,
+            cacheWidth:
+                ((compact ? 48 : 64) * MediaQuery.devicePixelRatioOf(context))
+                    .ceil(),
+            fit: BoxFit.contain,
+            excludeFromSemantics: true,
           ),
         ),
       ),
@@ -60,3 +69,5 @@ class SessionBackendWatermark extends StatelessWidget {
     ],
   );
 }
+
+Color _faint(Color color) => color.withValues(alpha: color.a * .22);

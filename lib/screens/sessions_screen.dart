@@ -2546,8 +2546,9 @@ class _SessionsTabState extends State<SessionsTab> {
       selector: (context, provider) => [
         provider.activeSessionId,
         provider.activeSessionServerId,
-        // The open session's row follows its chat; see listPreviewFor.
-        provider.activeSessionListPreview,
+        // The open session's preview is left out on purpose: it changes with
+        // every streamed word, and the open row follows it on its own (see
+        // _SessionPreviewLine), so the rest of the list stays put.
         provider.activeServerId,
         provider.connectionStatus,
         provider.isLoadingSessionCache,
@@ -4332,15 +4333,10 @@ class _SessionsTabState extends State<SessionsTab> {
 
     // Lead with the stable session name; keep recent conversation text as context.
     final hasTitle = session.title.isNotEmpty && session.title != 'Untitled';
-    final previewText = provider.listPreviewFor(session).trim();
     final titleOrProject = hasTitle
         ? session.title
         : _projectLabelForCwd(displayCwd);
     final primaryText = titleOrProject;
-    final secondaryText = previewText;
-    final showSecondaryText =
-        secondaryText.trim().isNotEmpty &&
-        secondaryText.trim() != primaryText.trim();
     final statusText = openingThisSession
         ? 'Opening...'
         : showRunning
@@ -4506,18 +4502,11 @@ class _SessionsTabState extends State<SessionsTab> {
                               ),
                             ),
                           ),
-                          if (showSecondaryText) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              secondaryText,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: theme.palette.text,
-                              ),
-                            ),
-                          ],
+                          _SessionPreviewLine(
+                            session: session,
+                            primaryText: primaryText,
+                            color: theme.palette.text,
+                          ),
                           // Line 3: turns, status or time, folder, then
                           // computer and flags as plain text.
                           const SizedBox(height: 2),
@@ -4827,3 +4816,38 @@ IconData _backendIcon(String? b) => switch (b) {
 
 /// Claude-only session tools also cover sessions saved before backends.
 bool _isClaude(String? backend) => backend == null || backend == 'claude';
+
+/// A session row's second line: its newest agent text. Only this line
+/// listens for the preview, because the open chat's preview changes with
+/// every streamed word and rebuilding the whole list for it made the
+/// sidebar redraw constantly during a reply.
+class _SessionPreviewLine extends StatelessWidget {
+  const _SessionPreviewLine({
+    required this.session,
+    required this.primaryText,
+    required this.color,
+  });
+
+  final Session session;
+  final String primaryText;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = context.select<ChatProvider, String>(
+      (provider) => provider.listPreviewFor(session).trim(),
+    );
+    if (text.isEmpty || text == primaryText.trim()) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(fontSize: 11.5, color: color),
+      ),
+    );
+  }
+}

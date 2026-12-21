@@ -95,15 +95,23 @@ class _DesktopSplitViewState extends State<DesktopSplitView> {
         children: [
           Positioned.fill(
             left: wide && sidebarVisible ? sidebarWidth + 8 : 0,
+            // Each pane repaints on its own, so a spinner or a streamed word
+            // on one side does not redraw the other, and animations stop in
+            // a pane that cannot be seen.
             child: Offstage(
               offstage: !contentVisible,
-              child: ExcludeFocus(
-                excluding: !contentVisible || !widget.active,
-                child: widget.conversationBuilder(
-                  context,
-                  widget.active && contentVisible,
-                  sidebarVisible,
-                  toggleSidebar,
+              child: TickerMode(
+                enabled: contentVisible && widget.active,
+                child: RepaintBoundary(
+                  child: ExcludeFocus(
+                    excluding: !contentVisible || !widget.active,
+                    child: widget.conversationBuilder(
+                      context,
+                      widget.active && contentVisible,
+                      sidebarVisible,
+                      toggleSidebar,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -115,12 +123,17 @@ class _DesktopSplitViewState extends State<DesktopSplitView> {
             width: sidebarWidth,
             child: Offstage(
               offstage: !sidebarVisible,
-              child: ExcludeFocus(
-                excluding: !sidebarVisible || !widget.active,
-                child: Material(
-                  key: const ValueKey('desktop-session-sidebar'),
-                  color: Theme.of(context).colorScheme.surfaceContainerLow,
-                  child: widget.sidebar,
+              child: TickerMode(
+                enabled: sidebarVisible && widget.active,
+                child: RepaintBoundary(
+                  child: ExcludeFocus(
+                    excluding: !sidebarVisible || !widget.active,
+                    child: Material(
+                      key: const ValueKey('desktop-session-sidebar'),
+                      color: Theme.of(context).colorScheme.surfaceContainerLow,
+                      child: widget.sidebar,
+                    ),
+                  ),
                 ),
               ),
             ),
