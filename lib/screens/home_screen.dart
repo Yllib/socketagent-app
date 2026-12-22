@@ -2336,14 +2336,23 @@ class _ChatScreenState extends State<_ChatScreen> {
         ? 'Model'
         : modelDisplayName(provider.supportedModels, currentModel);
 
-    return PopupMenuButton<String>(
-      onSelected: (value) => provider.setModel(value),
+    return PopupMenuButton<ModelPick>(
+      onOpened: provider.requestOtherHarnessModels,
+      onSelected: (pick) => switch (pick.backend) {
+        null => provider.setModel(pick.model),
+        final backend => provider.switchBackend(backend, model: pick.model),
+      },
       tooltip: 'Model: $name',
       padding: EdgeInsets.zero,
       position: PopupMenuPosition.under,
       child: HeaderControl(name, dropdown: true, maxWidth: 200),
-      itemBuilder: (context) =>
-          modelMenuItems(context, provider.supportedModels, currentModel),
+      itemBuilder: (context) => modelMenuItems(
+        context,
+        provider.supportedModels,
+        currentModel,
+        otherHarnesses: provider.otherHarnessModels,
+        canSwitch: !provider.isProcessing,
+      ),
     );
   }
 

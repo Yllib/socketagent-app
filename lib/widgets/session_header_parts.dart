@@ -2,7 +2,9 @@ import 'package:app/platform/app_platform.dart';
 import 'package:flutter/material.dart';
 
 import '../config/app_palette.dart';
+import '../models/agent_backend.dart';
 import '../models/context_meter.dart';
+import '../models/model_catalog.dart';
 import '../models/project_board.dart' show StatusKind;
 import '../screens/boards/board_style.dart';
 import '../screens/boards/board_view.dart' show BoardScreen;
@@ -518,53 +520,91 @@ Widget _menuCheck(BuildContext context, bool selected) => selected
     ? Icon(Icons.check, size: 16, color: Theme.of(context).colorScheme.primary)
     : const SizedBox(width: 16);
 
+/// A choice in the model menu: a model of the chat's own harness, or with
+/// [backend] set, a move to that harness on [model] (null for its default).
+typedef ModelPick = ({String? backend, String? model});
+
 /// The model menu: each model's name and description, the current one
-/// checked.
-List<PopupMenuEntry<String>> modelMenuItems(
+/// checked. Below them, each harness in [otherHarnesses] with its models;
+/// picking one moves the chat there, which [canSwitch] allows.
+List<PopupMenuEntry<ModelPick>> modelMenuItems(
   BuildContext context,
   List<Map<String, dynamic>> models,
-  String currentModel,
-) => [
-  for (final model in models)
-    if ((model['value'] ?? model['id'] ?? '').toString() case final value)
-      PopupMenuItem(
-        value: value,
-        height: 36,
-        child: Row(
-          children: [
-            _menuCheck(context, value == currentModel),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    modelEntryName(model, value),
-                    style: TextStyle(
-                      fontWeight: value == currentModel
-                          ? FontWeight.bold
-                          : FontWeight.normal,
-                    ),
-                  ),
-                  if (model['description'] case final String description
-                      when description.isNotEmpty)
-                    Text(
-                      description,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.onSurface.withAlpha(128),
-                      ),
-                    ),
-                ],
+  String currentModel, {
+  Map<String, List<ModelChoice>> otherHarnesses = const {},
+  bool canSwitch = true,
+}) {
+  final faint = Theme.of(context).colorScheme.onSurface.withAlpha(128);
+  PopupMenuItem<ModelPick> item(
+    ModelPick pick,
+    String name, {
+    String? description,
+    bool selected = false,
+    bool enabled = true,
+  }) => PopupMenuItem(
+    value: pick,
+    height: 36,
+    enabled: enabled,
+    child: Row(
+      children: [
+        _menuCheck(context, selected),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                name,
+                style: TextStyle(
+                  fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                ),
               ),
-            ),
-          ],
+              if (description != null && description.isNotEmpty)
+                Text(description, style: TextStyle(fontSize: 11, color: faint)),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+  return [
+    for (final model in models)
+      if ((model['value'] ?? model['id'] ?? '').toString() case final value)
+        item(
+          (backend: null, model: value),
+          modelEntryName(model, value),
+          description: model['description'] is String
+              ? model['description'] as String
+              : null,
+          selected: value == currentModel,
+        ),
+    for (final MapEntry(key: backend, value: choices)
+        in otherHarnesses.entries) ...[
+      const PopupMenuDivider(),
+      PopupMenuItem(
+        enabled: false,
+        height: 28,
+        child: Text(
+          backendName(backend),
+          style: TextStyle(fontSize: 11, color: faint),
         ),
       ),
-];
+      if (choices.isEmpty)
+        item(
+          (backend: backend, model: null),
+          'Default model',
+          enabled: canSwitch,
+        ),
+      for (final choice in choices)
+        item(
+          (backend: backend, model: choice.value),
+          choice.label,
+          enabled: canSwitch,
+        ),
+    ],
+  ];
+}
 
 /// The value of the effort menu's "Thinking off" item.
 const thinkingOffValue = 'thinking-off';

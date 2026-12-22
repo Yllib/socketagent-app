@@ -1778,6 +1778,15 @@ class SessionView implements ChatProvider {
   List<ModelChoice>? modelCatalog(String serverId, String backend) =>
       _in(() => _provider.modelCatalog(serverId, backend));
   @override
+  Map<String, List<ModelChoice>> get otherHarnessModels =>
+      _in(() => _provider.otherHarnessModels);
+  @override
+  void requestOtherHarnessModels() =>
+      _in(() => _provider.requestOtherHarnessModels());
+  @override
+  void switchBackend(String backend, {String? model}) =>
+      _in(() => _provider.switchBackend(backend, model: model));
+  @override
   void requestModelCatalog(String serverId, String backend) =>
       _in(() => _provider.requestModelCatalog(serverId, backend));
   @override

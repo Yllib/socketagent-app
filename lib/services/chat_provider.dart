@@ -1173,6 +1173,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   final Set<String> _serversWithBrowserProfileDelete = {};
   final Set<String> _serversWithBrowserProfiles = {};
   final Set<String> _serversWithBackendConfig = {};
+  final Set<String> _serversWithBackendSwitch = {};
 
   /// Browser starts, profile switches and saves by request ID, waiting for
   /// the server to report the browser running or failed.
@@ -6538,6 +6539,11 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
               } else {
                 _serversWithBackendConfig.remove(serverId);
               }
+              if (msg['backendSwitch'] is Map) {
+                _serversWithBackendSwitch.add(serverId);
+              } else {
+                _serversWithBackendSwitch.remove(serverId);
+              }
               _captureDeviceCapabilities(msg, serverId);
               _captureCodexDriverSettings(msg, serverId);
               unawaited(
@@ -7963,6 +7969,38 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
           }
           // Refresh session list to show updated preview
           requestSessionList();
+          notifyListeners();
+          break;
+        case 'backend_switched':
+          final switchedId = msg['sessionId'] as String?;
+          final backend = normalizeHarnessBackend(msg['backend']?.toString());
+          if (switchedId == null || backend == null) break;
+          // The session list arrives after this, and reopening reads the
+          // chat's harness from its row.
+          _sessions = [
+            for (final session in _sessions)
+              session.id == switchedId &&
+                      (serverId == null || session.serverId == serverId)
+                  ? session.copyWith(backend: backend)
+                  : session,
+          ];
+          if (switchedId == _activeSessionId) {
+            // Models, settings and the permission mode all belong to the
+            // harness, so load the chat again.
+            resumeSession(switchedId, serverId: serverId);
+          } else {
+            notifyListeners();
+          }
+          break;
+        case 'backend_switch_failed':
+          _messages.add(
+            _errorRow(
+              'backend_switch',
+              msg['message']?.toString() ?? 'Could not switch the agent',
+              serverId: serverId,
+              sessionId: msg['sessionId']?.toString(),
+            ),
+          );
           notifyListeners();
           break;
         case 'reminder':
@@ -18957,6 +18995,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       }
       _send({'type': 'get_status_sync'});
     }
+    requestOtherHarnessModels();
 
     notifyListeners();
   }
@@ -20071,6 +20110,47 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   List<ModelChoice>? modelCatalog(String serverId, String backend) =>
       _modelCatalogs['$serverId|$backend'];
+
+  /// The models of each other harness on the open chat's computer, for
+  /// moving the chat to one. Empty when no chat is open or the computer
+  /// cannot move a chat between harnesses. A harness maps to an empty list
+  /// until its models arrive; [requestOtherHarnessModels] asks for them.
+  Map<String, List<ModelChoice>> get otherHarnessModels {
+    final serverId = activeSessionServerId;
+    if (_activeSessionId == null ||
+        serverId == null ||
+        !_serversWithBackendSwitch.contains(serverId)) {
+      return const {};
+    }
+    final current = _activeSessionBackend ?? 'claude';
+    return {
+      for (final backend in backendsForServer(serverId))
+        if (backend != current)
+          backend: _modelCatalogs['$serverId|$backend'] ?? const [],
+    };
+  }
+
+  void requestOtherHarnessModels() {
+    final serverId = activeSessionServerId;
+    if (serverId == null) return;
+    for (final backend in otherHarnessModels.keys) {
+      requestModelCatalog(serverId, backend);
+    }
+  }
+
+  /// Moves the open chat to [backend] on [model], or on that harness's
+  /// default model when [model] is null. The computer refuses while the chat
+  /// is working. Its reply reopens the chat or adds an error row.
+  void switchBackend(String backend, {String? model}) {
+    final sessionId = _activeSessionId;
+    if (sessionId == null) return;
+    _send({
+      'type': 'switch_backend',
+      'sessionId': sessionId,
+      'backend': backend,
+      'model': ?model,
+    });
+  }
 
   /// Asks [serverId] for [backend]'s models without opening a session.
   void requestModelCatalog(String serverId, String backend) {
