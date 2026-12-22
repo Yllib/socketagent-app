@@ -43,4 +43,43 @@ void main() {
       isTrue,
     );
   });
+
+  test('a new chat takes only its own session announcement', () {
+    // The reply to new_session carries no ID.
+    expect(
+      sessionCreatedBelongsToNewChat(
+        sessionId: '',
+        replacesSessionId: null,
+        firstMessageSubmitted: false,
+      ),
+      isTrue,
+    );
+    // Another chat starts a turn while the user is still typing.
+    expect(
+      sessionCreatedBelongsToNewChat(
+        sessionId: 'other-chat',
+        replacesSessionId: null,
+        firstMessageSubmitted: false,
+      ),
+      isFalse,
+    );
+    // The first message went out and its session got an ID.
+    expect(
+      sessionCreatedBelongsToNewChat(
+        sessionId: 'new-chat',
+        replacesSessionId: null,
+        firstMessageSubmitted: true,
+      ),
+      isTrue,
+    );
+    // Another chat changed its ID; a new chat replaces nothing.
+    expect(
+      sessionCreatedBelongsToNewChat(
+        sessionId: 'other-chat-2',
+        replacesSessionId: 'other-chat',
+        firstMessageSubmitted: true,
+      ),
+      isFalse,
+    );
+  });
 }

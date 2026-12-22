@@ -48,7 +48,14 @@ void main() {
         ),
       ),
     );
+    // The main chat opens as it does in the app. The fake otherwise only
+    // records the call, and a chat with no ID does not take another
+    // session's announcement as its own.
+    provider.opensResumedSessions = true;
     provider.resumeSession('main', serverId: 'tower');
+    provider.opensResumedSessions = false;
+    // Lets the resume's transcript cache wait run out.
+    await tester.pump(const Duration(seconds: 2));
     await provider.handleServerMessageForTest(
       created('main', 'Main chat'),
       'tower',

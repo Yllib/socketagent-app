@@ -6306,7 +6306,14 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
         messageSessionId != null &&
         messageSessionId.isNotEmpty) {
       if (_activeSessionId == null) {
-        if (type != 'session_created') {
+        // A new chat has no ID to match on. It takes only the announcement
+        // of its own session, never one from another chat's turn.
+        if (type != 'session_created' ||
+            !sessionCreatedBelongsToNewChat(
+              sessionId: messageSessionId,
+              replacesSessionId: replacementSessionId,
+              firstMessageSubmitted: _messages.isNotEmpty,
+            )) {
           _handleNotificationOnlyServerMessage(type, msg, serverId);
           _ackDeferredSessionDelivery(msg, serverId);
           return;

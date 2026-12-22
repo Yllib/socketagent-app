@@ -663,12 +663,19 @@ class FakeTasksProvider extends ChatProvider {
     return sent;
   }
 
+  /// Set when a test needs resumeSession to open the chat as the app does,
+  /// and not only to record the call.
+  bool opensResumedSessions = false;
+
   @override
   void resumeSession(String sessionId, {String? serverId}) {
     calls.add((
       'resumeSession',
       {'sessionId': sessionId, 'serverId': serverId},
     ));
+    if (opensResumedSessions) {
+      super.resumeSession(sessionId, serverId: serverId);
+    }
   }
 
   @override
