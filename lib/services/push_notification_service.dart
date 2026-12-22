@@ -318,7 +318,13 @@ class PushNotificationService {
         serverId: serverId,
       );
     }
-    final eventId = data['eventId'] as String?;
+    // A reminder about an unanswered card is a new event that names the
+    // first one in notificationKey, so it replaces that notification and
+    // alerts again where a second notification would pile up.
+    final notificationKey = data['notificationKey'] as String?;
+    final eventId = notificationKey?.isNotEmpty == true
+        ? notificationKey
+        : data['eventId'] as String?;
     if (eventId != null && eventId.isNotEmpty) {
       return NotificationService.stableId(
         'push_event:${data['serverId'] ?? ''}:$eventId',

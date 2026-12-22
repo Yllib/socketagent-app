@@ -215,6 +215,24 @@ void main() {
     expect(next, isNot(first));
   });
 
+  test('a reminder replaces the notification of the card it repeats', () {
+    final first = PushNotificationService.notificationIdForData({
+      'kind': 'input_required',
+      'sessionId': sessionId,
+      'serverId': serverId,
+      'eventId': 'question:s:q1',
+    }, 'Session');
+    final reminder = PushNotificationService.notificationIdForData({
+      'kind': 'input_required',
+      'sessionId': sessionId,
+      'serverId': serverId,
+      'eventId': 'question:s:q1:reminder:3',
+      'notificationKey': 'question:s:q1',
+    }, 'Session');
+
+    expect(reminder, first);
+  });
+
   test('active and completed sessions use separate Android groups', () {
     expect(
       NotificationService.activeSessionsGroup,
