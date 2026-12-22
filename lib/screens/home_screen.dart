@@ -2350,6 +2350,7 @@ class _ChatScreenState extends State<_ChatScreen> {
         context,
         provider.supportedModels,
         currentModel,
+        harness: provider.activeSessionBackend ?? 'claude',
         otherHarnesses: provider.otherHarnessModels,
         canSwitch: !provider.isProcessing,
       ),

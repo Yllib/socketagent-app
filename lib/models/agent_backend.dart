@@ -11,3 +11,11 @@ String backendName(String? backend) => switch (backend) {
   'gemini' => 'Gemini',
   _ => 'Claude',
 };
+
+/// The company whose models a backend runs. The model menu names its
+/// sections by it.
+String backendVendor(String? backend) => switch (backend) {
+  'codex' => 'OpenAI',
+  'gemini' => 'Google',
+  _ => 'Anthropic',
+};

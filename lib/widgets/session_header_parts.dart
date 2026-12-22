@@ -524,86 +524,195 @@ Widget _menuCheck(BuildContext context, bool selected) => selected
 /// [backend] set, a move to that harness on [model] (null for its default).
 typedef ModelPick = ({String? backend, String? model});
 
-/// The model menu: each model's name and description, the current one
-/// checked. Below them, each harness in [otherHarnesses] with its models;
-/// picking one moves the chat there, which [canSwitch] allows.
+PopupMenuItem<ModelPick> _modelItem(
+  BuildContext context,
+  ModelPick pick,
+  String name, {
+  String? description,
+  bool selected = false,
+  bool enabled = true,
+}) => PopupMenuItem(
+  value: pick,
+  height: 36,
+  enabled: enabled,
+  padding: const EdgeInsets.symmetric(horizontal: 12),
+  child: Row(
+    children: [
+      _menuCheck(context, selected),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              name,
+              style: TextStyle(
+                fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+              ),
+            ),
+            if (description != null && description.isNotEmpty)
+              Text(
+                description,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Theme.of(context).colorScheme.onSurface.withAlpha(128),
+                ),
+              ),
+          ],
+        ),
+      ),
+    ],
+  ),
+);
+
+/// The chat's own models: each one's name and description, the current one
+/// checked.
+List<PopupMenuItem<ModelPick>> _ownModelItems(
+  BuildContext context,
+  List<Map<String, dynamic>> models,
+  String currentModel,
+) => [
+  for (final model in models)
+    if ((model['value'] ?? model['id'] ?? '').toString() case final value)
+      _modelItem(
+        context,
+        (backend: null, model: value),
+        modelEntryName(model, value),
+        description: model['description'] is String
+            ? model['description'] as String
+            : null,
+        selected: value == currentModel,
+      ),
+];
+
+/// The model menu. A chat on a computer with one harness gets its models as
+/// a plain list. With [otherHarnesses], each harness is a section named by
+/// its company: the chat's own, [harness], starts open and the others
+/// closed, and opening one closes the rest. Picking another harness's model
+/// moves the chat there, which [canSwitch] allows.
 List<PopupMenuEntry<ModelPick>> modelMenuItems(
   BuildContext context,
   List<Map<String, dynamic>> models,
   String currentModel, {
+  String harness = 'claude',
   Map<String, List<ModelChoice>> otherHarnesses = const {},
   bool canSwitch = true,
-}) {
-  final faint = Theme.of(context).colorScheme.onSurface.withAlpha(128);
-  PopupMenuItem<ModelPick> item(
-    ModelPick pick,
-    String name, {
-    String? description,
-    bool selected = false,
-    bool enabled = true,
-  }) => PopupMenuItem(
-    value: pick,
-    height: 36,
-    enabled: enabled,
-    child: Row(
-      children: [
-        _menuCheck(context, selected),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                name,
-                style: TextStyle(
-                  fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-                ),
-              ),
-              if (description != null && description.isNotEmpty)
-                Text(description, style: TextStyle(fontSize: 11, color: faint)),
-            ],
-          ),
+}) => otherHarnesses.isEmpty
+    ? _ownModelItems(context, models, currentModel)
+    : [
+        _HarnessSections(
+          harness: harness,
+          models: models,
+          currentModel: currentModel,
+          otherHarnesses: otherHarnesses,
+          canSwitch: canSwitch,
         ),
-      ],
-    ),
-  );
-  return [
-    for (final model in models)
-      if ((model['value'] ?? model['id'] ?? '').toString() case final value)
-        item(
-          (backend: null, model: value),
-          modelEntryName(model, value),
-          description: model['description'] is String
-              ? model['description'] as String
-              : null,
-          selected: value == currentModel,
-        ),
-    for (final MapEntry(key: backend, value: choices)
-        in otherHarnesses.entries) ...[
-      const PopupMenuDivider(),
-      PopupMenuItem(
-        enabled: false,
-        height: 28,
-        child: Text(
-          backendName(backend),
-          style: TextStyle(fontSize: 11, color: faint),
-        ),
-      ),
+      ];
+
+/// The whole model menu as one entry, so a section can open and close
+/// without the menu closing.
+class _HarnessSections extends PopupMenuEntry<ModelPick> {
+  const _HarnessSections({
+    required this.harness,
+    required this.models,
+    required this.currentModel,
+    required this.otherHarnesses,
+    required this.canSwitch,
+  });
+
+  final String harness;
+  final List<Map<String, dynamic>> models;
+  final String currentModel;
+  final Map<String, List<ModelChoice>> otherHarnesses;
+  final bool canSwitch;
+
+  static const _rowHeight = 36.0;
+
+  @override
+  double get height => _rowHeight * (otherHarnesses.length + 1);
+
+  @override
+  bool represents(ModelPick? value) => false;
+
+  @override
+  State<_HarnessSections> createState() => _HarnessSectionsState();
+}
+
+class _HarnessSectionsState extends State<_HarnessSections> {
+  late String? _open = widget.harness;
+
+  List<Widget> _items(String backend) {
+    if (backend == widget.harness) {
+      return _ownModelItems(context, widget.models, widget.currentModel);
+    }
+    final choices = widget.otherHarnesses[backend] ?? const [];
+    return [
+      // A harness whose models have not arrived still offers its default.
       if (choices.isEmpty)
-        item(
+        _modelItem(
+          context,
           (backend: backend, model: null),
           'Default model',
-          enabled: canSwitch,
+          enabled: widget.canSwitch,
         ),
       for (final choice in choices)
-        item(
+        _modelItem(
+          context,
           (backend: backend, model: choice.value),
           choice.label,
-          enabled: canSwitch,
+          enabled: widget.canSwitch,
         ),
-    ],
-  ];
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final present = {widget.harness, ...widget.otherHarnesses.keys};
+    // A fixed order, so the sections sit in the same place in every chat.
+    final backends = [
+      ...agentBackends.where(present.contains),
+      ...present.where((backend) => !agentBackends.contains(backend)),
+    ];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final backend in backends) ...[
+          InkWell(
+            onTap: () =>
+                setState(() => _open = _open == backend ? null : backend),
+            child: SizedBox(
+              height: _HarnessSections._rowHeight,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  children: [
+                    Icon(
+                      _open == backend
+                          ? Icons.expand_more
+                          : Icons.chevron_right,
+                      size: 16,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      backendVendor(backend),
+                      style: TextStyle(
+                        fontWeight: backend == widget.harness
+                            ? FontWeight.bold
+                            : FontWeight.normal,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (_open == backend) ..._items(backend),
+        ],
+      ],
+    );
+  }
 }
 
 /// The value of the effort menu's "Thinking off" item.
