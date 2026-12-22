@@ -1175,6 +1175,9 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   final Set<String> _serversWithBackendConfig = {};
   final Set<String> _serversWithBackendSwitch = {};
 
+  /// Computers that keep helper sessions quiet until the user turns one on.
+  final Set<String> _serversWithQuietHelpers = {};
+
   /// Browser starts, profile switches and saves by request ID, waiting for
   /// the server to report the browser running or failed.
   final Map<String, _BrowserRequest> _browserRequests = {};
@@ -1474,8 +1477,27 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool get _awaitingPromptStart => _isProcessing && _processingSetAt != null;
 
   // Session notifications
-  bool isNotifEnabled(String sessionId) =>
-      !_notifMutedSessions.contains(sessionId);
+  bool isNotifEnabled(String sessionId) {
+    if (_notifMutedSessions.contains(sessionId)) return false;
+    final helper = _quietHelper(sessionId);
+    return helper == null || helper.notifyUser == true;
+  }
+
+  /// The session when it is a helper whose computer decides its
+  /// notifications: quiet until the user turns them on there. Null for every
+  /// other session, which only this device's own mute silences.
+  Session? _quietHelper(String sessionId) {
+    for (final session in _sessions) {
+      if (session.id != sessionId) continue;
+      final onQuietServer = _serversWithQuietHelpers.contains(
+        session.serverId.isNotEmpty ? session.serverId : _activeServerId,
+      );
+      return session.delegatedBySessionId != null && onQuietServer
+          ? session
+          : null;
+    }
+    return null;
+  }
 
   bool isPushRegisteredForServer(String serverId) =>
       _pushRegisteredServers.contains(serverId);
@@ -1508,6 +1530,23 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   int get pushRegisteredServerCount => _pushRegisteredServers.length;
 
   void toggleSessionNotifications(String sessionId) {
+    final helper = _quietHelper(sessionId);
+    if (helper != null) {
+      // The computer sends the list again with the new choice.
+      final msg = {
+        'type': 'set_session_notifications',
+        'sessionId': sessionId,
+        'enabled': !isNotifEnabled(sessionId),
+      };
+      final serverId = helper.serverId;
+      if (serverId.isNotEmpty) {
+        _connMgr.sendToServer(serverId, msg);
+      } else {
+        _ws.send(msg);
+      }
+      if (_notifMutedSessions.remove(sessionId)) _persistMutedSessions();
+      return;
+    }
     if (_notifMutedSessions.contains(sessionId)) {
       _notifMutedSessions.remove(sessionId);
     } else {
@@ -6543,6 +6582,11 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
                 _serversWithBackendSwitch.add(serverId);
               } else {
                 _serversWithBackendSwitch.remove(serverId);
+              }
+              if (msg['sessionNotifications'] is Map) {
+                _serversWithQuietHelpers.add(serverId);
+              } else {
+                _serversWithQuietHelpers.remove(serverId);
               }
               _captureDeviceCapabilities(msg, serverId);
               _captureCodexDriverSettings(msg, serverId);

@@ -801,6 +801,10 @@ class Session {
   final String? delegatedBySessionId;
   final String? delegationId;
 
+  /// The user's choice for a helper's notifications on its computer. Null
+  /// means the default: a helper is quiet, every other session notifies.
+  final bool? notifyUser;
+
   /// Scheduled task whose run started this session.
   final String? scheduledTaskId;
 
@@ -838,6 +842,7 @@ class Session {
     this.freshThreadPending = false,
     this.delegatedBySessionId,
     this.delegationId,
+    this.notifyUser,
     this.scheduledTaskId,
     this.lifetime,
     this.expiresAt,
@@ -878,6 +883,7 @@ class Session {
       freshThreadPending: json['freshThreadPending'] == true,
       delegatedBySessionId: json['delegatedBySessionId'] as String?,
       delegationId: json['delegationId'] as String?,
+      notifyUser: json['notifyUser'] as bool?,
       scheduledTaskId: json['scheduledTaskId'] as String?,
       lifetime: json['lifetime'] as String?,
       expiresAt: DateTime.tryParse(json['expiresAt'] as String? ?? ''),
@@ -910,6 +916,7 @@ class Session {
     'freshThreadPending': freshThreadPending,
     'delegatedBySessionId': delegatedBySessionId,
     'delegationId': delegationId,
+    if (notifyUser != null) 'notifyUser': notifyUser,
     'scheduledTaskId': scheduledTaskId,
     if (lifetime != null) 'lifetime': lifetime,
     if (expiresAt != null) 'expiresAt': expiresAt!.toIso8601String(),
@@ -965,6 +972,7 @@ class Session {
       freshThreadPending: freshThreadPending ?? this.freshThreadPending,
       delegatedBySessionId: delegatedBySessionId ?? this.delegatedBySessionId,
       delegationId: delegationId ?? this.delegationId,
+      notifyUser: notifyUser,
       scheduledTaskId: scheduledTaskId ?? this.scheduledTaskId,
       lifetime: lifetime ?? this.lifetime,
       // A session made permanent keeps no deadline.
