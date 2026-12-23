@@ -61,6 +61,58 @@ void main() {
       expect(connections(), greaterThan(before));
     });
   });
+
+  test('a phone app in the background closes its connections and stays '
+      'closed until it returns', () async {
+    await withConnectionCount((provider, connections) async {
+      provider.backgroundDisconnectAfter = const Duration(milliseconds: 200);
+      final before = connections();
+      _leave(provider);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(provider.connMgr.anyConnected, isFalse);
+      // Longer than the 3 second retry a dropped socket gets.
+      await Future<void>.delayed(const Duration(seconds: 4));
+      expect(connections(), before);
+
+      provider.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(provider.connMgr.anyConnected, isTrue);
+      expect(connections(), before + 1);
+    });
+  });
+
+  test('a phone app that returns before the wait keeps no timer', () async {
+    await withConnectionCount((provider, connections) async {
+      provider.backgroundDisconnectAfter = const Duration(milliseconds: 400);
+      _leave(provider);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      provider.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      expect(provider.connMgr.anyConnected, isTrue);
+    });
+  });
+
+  test('a file still arriving keeps the connection open', () async {
+    await withConnectionCount((provider, connections) async {
+      provider.backgroundDisconnectAfter = const Duration(milliseconds: 200);
+      // The fake computer never answers, so this stays in progress.
+      unawaited(
+        provider
+            .fetchServerFileBase64('/tmp/a.png', serverId: 'lifecycle-server')
+            .then((_) {}, onError: (Object _) {}),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      _leave(provider);
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      expect(provider.connMgr.anyConnected, isTrue);
+    });
+  });
+}
+
+void _leave(ChatProvider provider) {
+  provider.didChangeAppLifecycleState(AppLifecycleState.inactive);
+  provider.didChangeAppLifecycleState(AppLifecycleState.hidden);
+  provider.didChangeAppLifecycleState(AppLifecycleState.paused);
 }
 
 Future<void> withConnectionCount(

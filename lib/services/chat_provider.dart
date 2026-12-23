@@ -1270,6 +1270,16 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   @visibleForTesting
   Duration idleConnectionCheckAfter = const Duration(seconds: 30);
 
+  /// How long a phone app stays connected after it leaves the screen, or null
+  /// on a desktop or in a browser, which stay connected. Pushes come through
+  /// Firebase, so nothing is missed while the sockets are closed.
+  @visibleForTesting
+  Duration? backgroundDisconnectAfter =
+      AppPlatform.isAndroid || AppPlatform.isIOS
+      ? const Duration(seconds: 20)
+      : null;
+  Timer? _backgroundDisconnectTimer;
+
   List<ChatMessage> get messages => _messages;
   List<Session> get sessions => _sessions;
   List<Map<String, dynamic>> get todos =>
@@ -2782,12 +2792,46 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     String filePath, {
     String? serverId,
     Duration timeout = const Duration(minutes: 3),
-  }) => fetchFileManagerFileBase64(
-    path: filePath,
-    fileName: filePath.split('/').last,
-    serverId: serverId,
-    timeout: timeout,
-  );
+  }) async {
+    final saved = await _savedToolImageBase64(filePath, serverId);
+    if (saved != null) return saved;
+    return fetchFileManagerFileBase64(
+      path: filePath,
+      fileName: filePath.split('/').last,
+      serverId: serverId,
+      timeout: timeout,
+    );
+  }
+
+  /// The bytes of a tool image this device already downloaded, or null. The
+  /// computer writes each file in its tool-images folder once, so a finished
+  /// copy is final and needs no check with the computer. Other files can
+  /// change and always go through [fetchFileManagerFileBase64].
+  Future<String?> _savedToolImageBase64(String path, String? serverId) async {
+    if (AppPlatform.isWeb || !path.contains(_toolImagesFolder)) return null;
+    final id = _previewDownloadId(
+      path,
+      resolveDownloadServerId(serverId, _activeServerId),
+    );
+    // Still arriving: join that download instead.
+    if (_fileBytesCompleters.containsKey(id)) return null;
+    try {
+      _registerPreviewDownload(id, path, path.split('/').last, serverId);
+      final part = await _downloadPart(id);
+      final length = await part.length;
+      if (part.metadata['state'] != 'complete' ||
+          length == 0 ||
+          length != part.total) {
+        return null;
+      }
+      return base64Encode(await part.file.readAsBytes());
+    } on FileSystemException catch (error) {
+      debugPrint('[File] Could not read a saved tool image: $error');
+      return null;
+    }
+  }
+
+  static final _toolImagesFolder = RegExp(r'[/\\]tool-images[/\\]');
 
   LocalSpeechService get speech => _speech;
   AsrModelManager get asrModelManager => _asrModelManager;
@@ -3021,7 +3065,10 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final resumed = state == AppLifecycleState.resumed;
     _appInForeground = resumed;
-    if (state == AppLifecycleState.paused) _suspendedAt ??= DateTime.now();
+    if (state == AppLifecycleState.paused) {
+      _suspendedAt ??= DateTime.now();
+      _scheduleBackgroundDisconnect();
+    }
     if (!resumed) _inactiveSince ??= DateTime.now();
     if (resumed) {
       _syncOngoingSessionNotifications();
@@ -3029,6 +3076,8 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       final inactiveSince = _inactiveSince;
       _suspendedAt = null;
       _inactiveSince = null;
+      _backgroundDisconnectTimer?.cancel();
+      _backgroundDisconnectTimer = null;
       // A desktop window losing focus, or the Android notification shade,
       // only makes the app inactive. It keeps running and its sockets stay
       // live, so coming back from that needs no reconnect. After a long
@@ -3041,6 +3090,11 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
         }
         return;
       }
+      if (_connMgr.suspended) {
+        // Every connection opens fresh, and connecting syncs the open chat.
+        _connMgr.resume();
+        return;
+      }
       _connMgr.refreshRoutes();
       requestServerSettings();
       _resumeActiveSessionAfterSuspend(DateTime.now().difference(suspendedAt));
@@ -3049,6 +3103,38 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       _syncOngoingSessionNotifications();
     }
   }
+
+  void _scheduleBackgroundDisconnect() {
+    final wait = backgroundDisconnectAfter;
+    if (wait == null || _connMgr.suspended) return;
+    _backgroundDisconnectTimer?.cancel();
+    _backgroundDisconnectTimer = Timer(wait, () {
+      if (_appInForeground) return;
+      if (_needsConnectionInBackground) {
+        _scheduleBackgroundDisconnect();
+      } else {
+        debugPrint('[Connection] In the background, closing connections');
+        _connMgr.suspend();
+      }
+    });
+  }
+
+  /// Work that a closed socket would cut off or leave unsent.
+  bool get _needsConnectionInBackground =>
+      _downloadingFiles.isNotEmpty ||
+      _uploadStates.isNotEmpty ||
+      _pendingHardStops.isNotEmpty ||
+      _pendingPromptDispatches.values.any((r) => r.error == null) ||
+      _isListening ||
+      codexRealtime.isLive ||
+      _activeTtsEngine.playbackState.value.isPlaying ||
+      _activeTtsEngine.playbackState.value.isLoading ||
+      // Another device approves this one over the connection it is held on.
+      _serverConfigs.any(
+        (server) =>
+            _connMgr.getConnection(server.id)?.deviceAuth.awaitingApproval ==
+            true,
+      );
 
   /// A socket can die without noticing until a ping goes unanswered, up to
   /// 40 seconds later. Ask the server for its status: a reply proves the
@@ -15472,11 +15558,25 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
             if (idx >= 0) {
               loaded[idx].toolImageFilePath = imgFilePath;
               loaded[idx].toolImageMimeType = imgMimeType;
-              // Image data will be fetched after history is loaded
-              _pendingImageLoads.add({
-                'toolUseId': imgToolUseId,
-                'filePath': imgFilePath,
-              });
+              // A reconnect sends the history again. Keep the picture the
+              // open chat already has; fetch the rest once history is loaded.
+              final shown = _messages
+                  .where(
+                    (m) =>
+                        m.toolUseId == imgToolUseId &&
+                        m.type == MessageType.toolCall &&
+                        m.toolImageFilePath == imgFilePath &&
+                        m.toolImageData?.isNotEmpty == true,
+                  )
+                  .lastOrNull;
+              if (shown != null) {
+                loaded[idx].toolImageData = shown.toolImageData;
+              } else {
+                _pendingImageLoads.add({
+                  'toolUseId': imgToolUseId,
+                  'filePath': imgFilePath,
+                });
+              }
             }
           }
           break;
@@ -16144,6 +16244,9 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _fetchPendingImages() async {
     final loads = List<Map<String, String>>.from(_pendingImageLoads);
     _pendingImageLoads.clear();
+    // The files are on the chat's own computer, which can change to another
+    // chat's while these load.
+    final serverId = _activeSessionServerId;
 
     for (final load in loads) {
       final toolUseId = load['toolUseId'] ?? '';
@@ -16151,7 +16254,10 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       if (toolUseId.isEmpty || filePath.isEmpty) continue;
 
       try {
-        final base64Data = await fetchServerFileBase64(filePath);
+        final base64Data = await fetchServerFileBase64(
+          filePath,
+          serverId: serverId,
+        );
         if (base64Data == null || base64Data.isEmpty) continue;
 
         final idx = _messages.lastIndexWhere(
@@ -19470,22 +19576,37 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     requestFile(fileId);
   }
 
+  String _previewDownloadId(String path, String? owner) =>
+      '$_previewDownloadPrefix${_stableFileTransferId('$owner:$path')}';
+
+  /// Records where preview [id] comes from, which names its file on disk.
+  void _registerPreviewDownload(
+    String id,
+    String path,
+    String fileName,
+    String? serverId,
+  ) {
+    final owner = resolveDownloadServerId(serverId, _activeServerId);
+    _serverFiles[id] = path;
+    _serverFileNames[id] = fileName;
+    if (owner != null) _downloadServerIds[id] = owner;
+  }
+
   Future<String?> fetchFileManagerFileBase64({
     required String path,
     required String fileName,
     String? serverId,
     Duration timeout = const Duration(minutes: 3),
   }) async {
-    final owner = resolveDownloadServerId(serverId, _activeServerId);
-    final id =
-        '$_previewDownloadPrefix${_stableFileTransferId('$owner:$path')}';
+    final id = _previewDownloadId(
+      path,
+      resolveDownloadServerId(serverId, _activeServerId),
+    );
     final existing = _fileBytesCompleters[id];
     if (existing != null) return existing.future;
     final completer = Completer<String?>();
     _fileBytesCompleters[id] = completer;
-    _serverFiles[id] = path;
-    _serverFileNames[id] = fileName;
-    if (owner != null) _downloadServerIds[id] = owner;
+    _registerPreviewDownload(id, path, fileName, serverId);
     requestFile(id);
     return completer.future.timeout(
       timeout,
@@ -22711,6 +22832,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     _pendingHardStops.clear();
     _initialHistoryTimeout?.cancel();
     _foregroundResumeTimer?.cancel();
+    _backgroundDisconnectTimer?.cancel();
     _rateLimitExpiryTimer?.cancel();
     _apiRetryTimer?.cancel();
     for (final timer in _pushRegistrationRetryTimers.values) {

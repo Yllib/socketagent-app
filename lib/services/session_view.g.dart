@@ -52,6 +52,12 @@ class SessionView implements ChatProvider {
   set idleConnectionCheckAfter(Duration value) =>
       _in(() => _provider.idleConnectionCheckAfter = value);
   @override
+  Duration? get backgroundDisconnectAfter =>
+      _in(() => _provider.backgroundDisconnectAfter);
+  @override
+  set backgroundDisconnectAfter(Duration? value) =>
+      _in(() => _provider.backgroundDisconnectAfter = value);
+  @override
   List<ChatMessage> get messages => _in(() => _provider.messages);
   @override
   List<Session> get sessions => _in(() => _provider.sessions);

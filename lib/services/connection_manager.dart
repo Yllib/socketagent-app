@@ -678,11 +678,45 @@ class ConnectionManager {
   }
 
   /// Connect all configured servers.
-  void connectAll() {
+  void connectAll() => _connectWhere((_) => true);
+
+  /// The computers [suspend] disconnected, or null while not suspended.
+  Set<String>? _suspended;
+
+  bool get suspended => _suspended != null;
+
+  /// Closes every socket and stops every retry until [resume]. For a phone
+  /// app in the background: Android freezes it with its sockets open, and
+  /// each push that thaws it would otherwise reconnect every computer.
+  void suspend() {
+    if (suspended) return;
+    _suspended = {
+      for (final MapEntry(:key, value: ws) in _connections.entries)
+        if (ws.status == ConnectionStatus.connected ||
+            ws.status == ConnectionStatus.connecting ||
+            ws.reconnecting)
+          key,
+    };
+    for (final timer in _relayWatch.values) {
+      timer.cancel();
+    }
+    _relayWatch.clear();
+    disconnectAll();
+  }
+
+  /// Reconnects the computers [suspend] disconnected.
+  void resume() {
+    final ids = _suspended;
+    if (ids == null) return;
+    _suspended = null;
+    _connectWhere(ids.contains);
+  }
+
+  void _connectWhere(bool Function(String serverId) wanted) {
     final connectedIdentities = <String>{};
     for (final entry in _connections.entries) {
       final config = _configs[entry.key];
-      if (config == null) continue;
+      if (config == null || !wanted(entry.key)) continue;
       // Defend against duplicate stored pairings even before the owning
       // provider has had a chance to migrate them away.
       if (!connectedIdentities.add(config.connectionIdentity)) continue;
@@ -700,7 +734,9 @@ class ConnectionManager {
         unawaited(routeServer(config.id, force: true));
       } else {
         unawaited(
-          routeServer(config.id, force: true).then((_) => ws.connect()),
+          routeServer(config.id, force: true).then((_) {
+            if (!suspended) ws.connect();
+          }),
         );
       }
     }
@@ -801,6 +837,7 @@ class ConnectionManager {
   /// relay socket keeps waiting in the room otherwise, so it opens the moment
   /// the computer joins.
   void _watchRelay(String serverId, WebSocketService ws, Duration wait) {
+    if (suspended) return;
     _relayWatch[serverId] = Timer(wait, () async {
       _relayWatch.remove(serverId);
       bool waiting() =>
