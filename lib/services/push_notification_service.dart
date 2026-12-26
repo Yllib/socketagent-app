@@ -3,6 +3,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/agent_call.dart';
 import '../models/device_approval_notification.dart';
 import '../models/session_notification_policy.dart';
 import 'notification_service.dart';
@@ -38,6 +39,9 @@ class PushNotificationService {
 
   static void Function(String? payload)? onNotificationTap;
   static void Function(String token)? onTokenRefresh;
+
+  /// An agent's call arrived while the app is open.
+  static void Function(AgentCall call)? onAgentCall;
   static bool Function(Map<String, dynamic> data)?
   shouldDisplayForegroundNotification;
   static bool Function(Map<String, dynamic> data)?
@@ -169,6 +173,16 @@ class PushNotificationService {
     final notifications = NotificationService();
     await notifications.initialize(requestPermissions: foreground);
 
+    if (kind == 'agent_call' || kind == 'agent_call_ended') {
+      await _handleAgentCallPush(
+        data,
+        kind: kind,
+        silenced: sessionMuted || serverPushDisabled,
+        foreground: foreground,
+      );
+      return;
+    }
+
     if (kind == 'session_started' || kind == 'session_running') {
       if (await isStaleRunningEvent(data)) return;
       // This low-priority ongoing card is state, not a popup. Keep it present
@@ -237,6 +251,46 @@ class PushNotificationService {
     );
   }
 
+  static Future<void> _handleAgentCallPush(
+    Map<String, dynamic> data, {
+    required String kind,
+    required bool silenced,
+    required bool foreground,
+  }) async {
+    if (silenced) return;
+    final call = AgentCall.fromPushData({...data, 'kind': 'agent_call'});
+    if (call == null) return;
+    final notifications = NotificationService();
+    if (kind == 'agent_call') {
+      // Pushes can arrive late or out of order, and a call that is over must
+      // not start ringing.
+      if (call.expired || await _agentCallEnded(call)) return;
+      if (foreground && onAgentCall != null) {
+        onAgentCall!(call);
+      } else {
+        await notifications.showAgentCall(call);
+      }
+      return;
+    }
+    await notifications.cancel(call.notificationId);
+    if (data['missed'] != 'true') return;
+    await notifications.showInstant(
+      id: notificationIdForData(data, ''),
+      title: data['title']?.toString() ?? 'Missed call',
+      body: call.reason,
+      payload: payloadForData(data),
+      autoCancel: true,
+    );
+  }
+
+  /// Whether the push that ended [call] was already handled, by either isolate.
+  static Future<bool> _agentCallEnded(AgentCall call) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    return (prefs.getStringList('processed_fcm_event_ids_v1') ?? const [])
+        .contains('${call.serverId}\u0001agent_call_ended:${call.callId}');
+  }
+
   /// Whether [data] is a sealed push (wire spec 11.3) and not the plain map
   /// a computer on the old transport still sends.
   static bool isSealedPush(Map<String, dynamic> data) => data['v'] == '2';
@@ -255,6 +309,8 @@ class PushNotificationService {
   }
 
   static String? payloadForData(Map<String, dynamic> data) {
+    final call = AgentCall.fromPushData(data);
+    if (call != null) return call.encode();
     final sessionId = data['sessionId'] as String?;
     final serverId = data['serverId'] as String?;
     final scheduledTarget = data['navigationTarget'] == 'scheduled_tasks';

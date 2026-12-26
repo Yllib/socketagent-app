@@ -24,6 +24,8 @@ class SessionView implements ChatProvider {
   @override
   CodexRealtimeService get codexRealtime => _in(() => _provider.codexRealtime);
   @override
+  AgentCallController get agentCalls => _in(() => _provider.agentCalls);
+  @override
   bool get savedComputersLost => _in(() => _provider.savedComputersLost);
   @override
   R inSession<R>(SessionState state, R Function() body) =>

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../models/agent_call.dart';
 import 'codex_realtime_call.dart';
 
 enum CodexRealtimePhase { idle, connecting, live, ended, failed }
@@ -35,12 +36,15 @@ typedef RealtimeCallFactory = RealtimeCall Function();
 class CodexRealtimeService extends ChangeNotifier {
   CodexRealtimeService({
     required RealtimeSend send,
+    bool Function(String serverId, Map<String, Object?> message)? sendTo,
     RealtimeCallFactory? callFactory,
     this.onEnded,
-  }) : _send = send,
+  }) : _sendToChat = send,
+       _sendTo = sendTo,
        _callFactory = callFactory ?? WebRtcRealtimeCall.new;
 
-  final RealtimeSend _send;
+  final RealtimeSend _sendToChat;
+  final bool Function(String serverId, Map<String, Object?> message)? _sendTo;
   final RealtimeCallFactory _callFactory;
 
   /// Called when a call ends; [hadTranscript] says whether anything was said.
@@ -52,6 +56,7 @@ class CodexRealtimeService extends ChangeNotifier {
   CodexRealtimePhase _phase = CodexRealtimePhase.idle;
   String? _error;
   String? _sessionId;
+  AgentCall? _agentCall;
   String? _requestId;
   int _requestCounter = 0;
   RealtimeCall? _call;
@@ -74,6 +79,9 @@ class CodexRealtimeService extends ChangeNotifier {
   CodexRealtimePhase get phase => _phase;
   String? get error => _error;
   String? get sessionId => _sessionId;
+
+  /// The agent's call this one answers. Null for a call the user started.
+  AgentCall? get agentCall => _agentCall;
   bool get isLive =>
       _phase == CodexRealtimePhase.connecting ||
       _phase == CodexRealtimePhase.live;
@@ -99,13 +107,35 @@ class CodexRealtimeService extends ChangeNotifier {
     });
   }
 
-  Future<void> start({String? sessionId}) async {
+  /// Sends to the chat's computer, or to the one whose agent is calling.
+  bool _send(Map<String, Object?> message) {
+    final call = _agentCall;
+    if (call == null) return _sendToChat(message);
+    return _sendTo?.call(call.serverId, message) ?? false;
+  }
+
+  void _sendStop() {
+    final call = _agentCall;
+    _send(
+      call != null
+          ? {'type': 'agent_call_hangup', 'callId': call.callId}
+          : {
+              'type': 'codex_realtime_stop',
+              if (_sessionId != null) 'sessionId': _sessionId,
+            },
+    );
+  }
+
+  /// Starts a voice call with the Codex session [sessionId], or answers
+  /// [agentCall].
+  Future<void> start({String? sessionId, AgentCall? agentCall}) async {
     if (isLive) return;
     _answerTimer?.cancel();
     _lines.clear();
     _itemTranscripts = false;
     _error = null;
     _sessionId = sessionId;
+    _agentCall = agentCall;
     _phase = CodexRealtimePhase.connecting;
     _startSent = false;
     notifyListeners();
@@ -123,9 +153,14 @@ class CodexRealtimeService extends ChangeNotifier {
     }
     if (_requestId != requestId) return;
     final sent = _send({
-      'type': 'codex_realtime_start',
+      if (agentCall != null) ...{
+        'type': 'agent_call_answer',
+        'callId': agentCall.callId,
+      } else ...{
+        'type': 'codex_realtime_start',
+        'sessionId': ?sessionId,
+      },
       'requestId': requestId,
-      'sessionId': ?sessionId,
       'sdp': sdp,
       if (_selectedVoice != null) 'voice': _selectedVoice,
     });
@@ -136,7 +171,13 @@ class CodexRealtimeService extends ChangeNotifier {
     _startSent = true;
     _answerTimer = Timer(_answerTimeout, () {
       if (_phase == CodexRealtimePhase.connecting) {
-        unawaited(_fail('Codex did not answer the call'));
+        unawaited(
+          _fail(
+            agentCall != null
+                ? 'The computer did not connect the call'
+                : 'Codex did not answer the call',
+          ),
+        );
       }
     });
   }
@@ -144,10 +185,7 @@ class CodexRealtimeService extends ChangeNotifier {
   /// Ends the call from this side. The server's `closed` event settles state.
   Future<void> stop() async {
     if (!isLive) return;
-    _send({
-      'type': 'codex_realtime_stop',
-      if (_sessionId != null) 'sessionId': _sessionId,
-    });
+    _sendStop();
     // Drop media now so the microphone releases even if the server is slow.
     await _teardownCall();
     _finish(CodexRealtimePhase.ended);
@@ -156,9 +194,15 @@ class CodexRealtimeService extends ChangeNotifier {
   bool sendText(String text) {
     final trimmed = text.trim();
     if (trimmed.isEmpty || _phase != CodexRealtimePhase.live) return false;
+    final call = _agentCall;
     return _send({
-      'type': 'codex_realtime_text',
-      if (_sessionId != null) 'sessionId': _sessionId,
+      if (call != null) ...{
+        'type': 'agent_call_text',
+        'callId': call.callId,
+      } else ...{
+        'type': 'codex_realtime_text',
+        if (_sessionId != null) 'sessionId': _sessionId,
+      },
       'text': trimmed,
     });
   }
@@ -209,10 +253,16 @@ class CodexRealtimeService extends ChangeNotifier {
     if (event is! Map) return;
     final Object? messageSessionId = message['sessionId'];
     final Object? requestId = message['requestId'];
+    // Every device hears an agent's call, so its events name the answering
+    // device's request. A session's own call may only match by session.
+    final agentCall = _agentCall;
+    if (message['callId'] != agentCall?.callId) return;
     final mine =
         (requestId != null && requestId == _requestId) ||
-        (_sessionId != null && messageSessionId == _sessionId) ||
-        (_sessionId == null && _phase == CodexRealtimePhase.connecting);
+        (agentCall == null &&
+            ((_sessionId != null && messageSessionId == _sessionId) ||
+                (_sessionId == null &&
+                    _phase == CodexRealtimePhase.connecting)));
     if (!mine) return;
     if (messageSessionId is String && messageSessionId.isNotEmpty) {
       _sessionId = messageSessionId;
@@ -343,10 +393,7 @@ class CodexRealtimeService extends ChangeNotifier {
     _error = message;
     // Only a call the server knows about needs a stop.
     if (isLive && _startSent) {
-      _send({
-        'type': 'codex_realtime_stop',
-        if (_sessionId != null) 'sessionId': _sessionId,
-      });
+      _sendStop();
     }
     await _teardownCall();
     _finish(CodexRealtimePhase.failed);

@@ -7,6 +7,7 @@ import 'transfer_history.dart';
 import 'package:http/http.dart' as http;
 import 'windows_local_server.dart';
 import 'desktop_window_service.dart';
+import 'agent_call_controller.dart';
 import 'codex_reset_attempts.dart';
 import 'codex_realtime_service.dart';
 import 'downloads_directory.dart';
@@ -28,6 +29,7 @@ import 'file_open_service.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/condensed_chat_rows.dart' show actionResultNotice;
+import '../models/agent_call.dart';
 import '../models/model_catalog.dart';
 import '../models/session_projects.dart';
 import '../models/message.dart';
@@ -559,12 +561,30 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// to it regardless of which screen is open.
   late final CodexRealtimeService codexRealtime = CodexRealtimeService(
     send: _sendToActiveSessionServer,
+    sendTo: _connMgr.sendToServer,
     onEnded: (sessionId, hadTranscript) {
       // The server persisted the transcript; pull it into the chat.
       if (hadTranscript && sessionId != null && sessionId == _activeSessionId) {
         retryHistoryRefresh();
       }
     },
+  );
+
+  /// Calls agents place to this device with CallUser.
+  late final AgentCallController agentCalls = AgentCallController(
+    realtime: codexRealtime,
+    connect: (serverId) async =>
+        // A late push can name a computer that is gone from this app.
+        _serverConfigs.any((server) => server.id == serverId) &&
+        (_connMgr.statusOf(serverId) == ConnectionStatus.connected ||
+            await _connMgr.reconnectAndWait(
+              serverId,
+              const Duration(seconds: 15),
+            )),
+    send: _connMgr.sendToServer,
+    ring: (call) => unawaited(NotificationService().showAgentCall(call)),
+    stopRinging: (call) =>
+        unawaited(NotificationService().cancel(call.notificationId)),
   );
   final AsrModelManager _asrModelManager = AsrModelManager();
   late final LocalSpeechService _speech = LocalSpeechService(_asrModelManager);
@@ -3104,6 +3124,16 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  void _handleAgentCallStatus(Object? value, String serverId) {
+    final call = AgentCall.fromStatus(value, serverId);
+    // A muted chat or computer may not ring this device.
+    final silenced =
+        call != null &&
+        (_notifMutedSessions.contains(call.sessionId) ||
+            isPushDisabledForServer(serverId));
+    agentCalls.onStatus(serverId, silenced && !call.live ? null : call);
+  }
+
   void _scheduleBackgroundDisconnect() {
     final wait = backgroundDisconnectAfter;
     if (wait == null || _connMgr.suspended) return;
@@ -3127,6 +3157,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       _pendingPromptDispatches.values.any((r) => r.error == null) ||
       _isListening ||
       codexRealtime.isLive ||
+      agentCalls.needsConnection ||
       _activeTtsEngine.playbackState.value.isPlaying ||
       _activeTtsEngine.playbackState.value.isLoading ||
       // Another device approves this one over the connection it is held on.
@@ -6258,6 +6289,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     const globalTypes = {
       'session_list',
       'status_sync',
+      'codex_realtime_event',
       'view_transition',
       'view_error',
       'directory_listing',
@@ -7834,6 +7866,10 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
         case 'status_sync':
           // Capture per-server plugin list from ALL servers (needed for server settings)
           if (serverId != null) {
+            // Computers too old for calls leave the field out.
+            if (msg.containsKey('agentCall')) {
+              _handleAgentCallStatus(msg['agentCall'], serverId);
+            }
             final rawBrowserSessions = msg['browserSessions'];
             if (rawBrowserSessions is List) {
               _replaceActiveBrowserSessions(serverId, rawBrowserSessions);

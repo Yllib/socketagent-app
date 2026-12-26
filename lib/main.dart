@@ -16,14 +16,18 @@ import 'services/desktop_audio.dart';
 import 'services/windows_preferences_worker.dart';
 import 'services/theme_mode_controller.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
+import 'widgets/agent_call_overlay.dart';
 import 'widgets/desktop_window_frame.dart';
 import 'widgets/desktop_startup.dart';
 import 'widgets/session_window.dart';
+import 'services/agent_call_controller.dart';
+import 'services/call_window.dart';
 import 'services/notification_service.dart';
 import 'services/push_notification_service.dart';
 import 'services/firebase_project_configuration_service.dart';
 import 'services/play_billing_service.dart';
 import 'services/session_deep_link.dart';
+import 'models/agent_call.dart';
 import 'models/device_approval_notification.dart';
 import 'models/notification_navigation.dart';
 import 'screens/main_shell_screen.dart';
@@ -45,6 +49,7 @@ final routeObserver = RouteObserver<ModalRoute<void>>();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  AgentCallOverlay.guardBackButton();
   if (AppPlatform.isWeb) {
     // A browser shows uncaught Dart errors as a bare "Error"; log them whole.
     PlatformDispatcher.instance.onError = (error, stack) {
@@ -171,7 +176,9 @@ class ClaudeAssistantApp extends StatelessWidget {
                       ? Brightness.light
                       : Brightness.dark,
                 ),
-                child: child ?? const SizedBox.shrink(),
+                child: AgentCallOverlay(
+                  child: child ?? const SizedBox.shrink(),
+                ),
               );
               final keyboard = webKeyboardInset;
               if (keyboard != null) {
@@ -282,6 +289,9 @@ class _AppLauncherState extends State<AppLauncher>
     );
     NotificationService.onNotificationTap = _handleNotificationPayload;
     PushNotificationService.onNotificationTap = _handleNotificationPayload;
+    PushNotificationService.onAgentCall = (call) {
+      if (mounted) context.read<ChatProvider>().agentCalls.present(call);
+    };
     _setupAssistListener();
     _checkLaunchIntent();
   }
@@ -447,6 +457,11 @@ class _AppLauncherState extends State<AppLauncher>
       _handleNotificationAction(payload);
       return;
     }
+    final call = AgentCall.parse(payload);
+    if (call != null) {
+      context.read<ChatProvider>().agentCalls.present(call);
+      return;
+    }
     final approval = DeviceApprovalPayload.parse(payload);
     if (approval != null) {
       _openDeviceApproval(approval);
@@ -519,6 +534,16 @@ class _AppLauncherState extends State<AppLauncher>
     if (action == null) return;
     final actionId = action.actionId;
     final actionPayload = action.payload;
+    final call = AgentCall.parse(actionPayload);
+    if (call != null) {
+      final calls = context.read<ChatProvider>().agentCalls;
+      if (actionId == callAnswerActionId) {
+        unawaited(calls.answer(call));
+      } else {
+        unawaited(_declineCall(calls, call));
+      }
+      return;
+    }
     final approval = DeviceApprovalPayload.parse(actionPayload);
     if (approval != null) {
       switch (actionId) {
@@ -554,6 +579,13 @@ class _AppLauncherState extends State<AppLauncher>
         _openDownloadSession(download);
         break;
     }
+  }
+
+  /// Decline brought the app forward only to reach the computer, so the user
+  /// goes back to what they were doing.
+  Future<void> _declineCall(AgentCallController calls, AgentCall call) async {
+    await calls.decline(call);
+    await const CallWindow().leaveApp();
   }
 
   /// A tap on a device approval notification: show the dialog for that

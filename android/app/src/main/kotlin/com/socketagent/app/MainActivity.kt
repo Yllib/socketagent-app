@@ -29,6 +29,7 @@ class MainActivity : FlutterActivity() {
     private var pendingDeepLink: String? = null
     private var pendingUnlock: MethodChannel.Result? = null
     private val UNLOCK_REQUEST = 0x5A01
+    private val callLockScreen = CallLockScreen(this)
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == UNLOCK_REQUEST) {
@@ -63,6 +64,8 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         // FlutterActivity has made its FlutterView the content by now.
         findViewById<FlutterView>(FLUTTER_VIEW_ID)?.let(ImeInsetRepair::install)
+        // An activity Android rebuilds keeps the intent of a call that is long over.
+        if (savedInstanceState == null) callLockScreen.onIntent(intent)
     }
 
     override fun onResume() {
@@ -117,6 +120,26 @@ class MainActivity : FlutterActivity() {
                 "takeDeepLink" -> {
                     result.success(pendingDeepLink)
                     pendingDeepLink = null
+                }
+                "callShown" -> {
+                    callLockScreen.shown()
+                    result.success(null)
+                }
+                "callEnded" -> {
+                    callLockScreen.ended()
+                    result.success(null)
+                }
+                "leaveApp" -> {
+                    moveTaskToBack(true)
+                    result.success(null)
+                }
+                "startCallService" -> {
+                    CallService.start(this, call.argument<String>("agent") ?: "an agent")
+                    result.success(null)
+                }
+                "stopCallService" -> {
+                    CallService.stop(this)
+                    result.success(null)
                 }
                 "getDistribution" -> result.success(BuildConfig.DISTRIBUTION)
                 "canUseBrowserCredentials" -> {
@@ -331,6 +354,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onNewIntent(intent: Intent) {
+        // First, so the app is covered before it can draw over the lock screen.
+        callLockScreen.onIntent(intent)
         super.onNewIntent(intent)
         setIntent(intent)
         val isAssist = intent.action == Intent.ACTION_ASSIST ||

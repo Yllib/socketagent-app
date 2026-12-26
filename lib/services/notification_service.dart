@@ -6,6 +6,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:flutter_timezone/flutter_timezone.dart';
+import '../models/agent_call.dart';
 import '../models/notification_navigation.dart';
 import '../config/app_distribution.dart';
 import 'desktop_window_service.dart';
@@ -31,6 +32,7 @@ class NotificationService {
   static const completionUnreadChannelId = 'session_completions_v1';
   static const completionReadChannelId = 'session_completions_read_v2';
   static const reminderChannelId = 'reminders_v2';
+  static const callChannelId = 'agent_calls_v1';
   static const activeSessionsGroup = 'socketagent.active_sessions';
   static const completedSessionsGroup = 'socketagent.completed_sessions';
   static const MethodChannel _nativeChannel = MethodChannel(
@@ -107,6 +109,7 @@ class NotificationService {
   bool _isInitialized = false;
   bool _timeZoneInitialized = false;
   String? _launchPayload;
+  bool _openedForCall = false;
   final Map<int, DateTime> _lastShownAtById = {};
   final Map<int, String> _lastShownSignatureById = {};
   // Android's getActiveNotifications never returns a card's payload, so the
@@ -193,7 +196,9 @@ class NotificationService {
         ? null
         : await _plugin.getNotificationAppLaunchDetails();
     if (launchDetails?.didNotificationLaunchApp == true) {
-      _launchPayload = payloadForResponse(launchDetails?.notificationResponse);
+      final response = launchDetails?.notificationResponse;
+      _launchPayload = payloadForResponse(response);
+      _openedForCall = AgentCall.parse(response?.payload ?? '') != null;
     }
 
     await _plugin.initialize(
@@ -202,6 +207,7 @@ class NotificationService {
         if (AppPlatform.isWindows)
           unawaited(DesktopWindowService.instance.show());
         final payload = payloadForResponse(response);
+        _openedForCall = AgentCall.parse(response.payload ?? '') != null;
         debugPrint('[Notification] tapped: $payload');
         if (onNotificationTap != null) {
           onNotificationTap!(payload);
@@ -222,7 +228,9 @@ class NotificationService {
         sound: true,
       );
       await androidPlugin?.requestNotificationsPermission();
-      if (AppBuild.supportsExactAlarms) {
+      // This opens a settings page, which would cover a ringing call. The next
+      // start asks.
+      if (AppBuild.supportsExactAlarms && !_openedForCall) {
         await androidPlugin?.requestExactAlarmsPermission();
       }
     }
@@ -409,6 +417,68 @@ class NotificationService {
         return true;
       } catch (e) {
         debugPrint('[Notification] show error: $e');
+        return false;
+      }
+    });
+  }
+
+  /// Rings for an agent's call until it is answered, declined or over. On a
+  /// locked phone Android opens the app's call screen instead of a banner.
+  Future<bool> showAgentCall(AgentCall call) {
+    // A browser tab rings on screen only.
+    if (AppPlatform.isWeb) return Future<bool>.value(false);
+    return _enqueueForId(call.notificationId, () async {
+      if (!_isInitialized) await initialize(requestPermissions: false);
+      try {
+        final expiresAt = call.expiresAt;
+        final body = [
+          if (call.urgent) 'Urgent.',
+          call.reason,
+        ].where((part) => part.isNotEmpty).join(' ');
+        await _plugin.show(
+          id: call.notificationId,
+          title: '${call.agent} is calling',
+          body: body,
+          payload: call.encode(),
+          notificationDetails: NotificationDetails(
+            android: AndroidNotificationDetails(
+              callChannelId,
+              'Agent Calls',
+              channelDescription: 'Rings when an agent calls you',
+              importance: Importance.max,
+              priority: Priority.max,
+              category: AndroidNotificationCategory.call,
+              fullScreenIntent: true,
+              ongoing: true,
+              autoCancel: false,
+              // The socket and a push can both report one call.
+              onlyAlertOnce: true,
+              sound: const UriAndroidNotificationSound(
+                'content://settings/system/ringtone',
+              ),
+              audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+              vibrationPattern: Int64List.fromList([0, 1000, 1000]),
+              // FLAG_INSISTENT repeats the sound until the card goes.
+              additionalFlags: Int32List.fromList([4]),
+              timeoutAfter: expiresAt
+                  ?.difference(DateTime.now())
+                  .inMilliseconds
+                  .clamp(1000, 120000),
+              channelShowBadge: false,
+              subText: call.source,
+              styleInformation: BigTextStyleInformation(body),
+              actions: agentCallActions,
+            ),
+            iOS: const DarwinNotificationDetails(
+              interruptionLevel: InterruptionLevel.timeSensitive,
+            ),
+            windows: const WindowsNotificationDetails(),
+          ),
+        );
+        _flashTaskbar();
+        return true;
+      } catch (e) {
+        debugPrint('[Notification] call show error: $e');
         return false;
       }
     });
