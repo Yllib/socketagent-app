@@ -9,6 +9,7 @@ import '../screens/codex_realtime_screen.dart';
 import '../services/agent_call_controller.dart';
 import '../services/call_window.dart';
 import '../services/chat_provider.dart';
+import 'call_button.dart';
 
 /// Shows an agent's call above the whole app.
 ///
@@ -36,7 +37,7 @@ class AgentCallOverlay extends StatelessWidget {
       builder: (context, child) {
         final ringing = calls.ringing;
         final active = calls.active;
-        _backGuard.covered = calls.visible;
+        _backGuard.covered = calls.onScreen;
         // A wide window keeps its work in view while the call rings.
         final banner =
             active == null && MediaQuery.sizeOf(context).width >= 700;
@@ -44,13 +45,13 @@ class AgentCallOverlay extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             ExcludeFocus(
-              excluding: calls.visible && !banner,
+              excluding: calls.onScreen && !banner,
               child: ExcludeSemantics(
-                excluding: calls.visible && !banner,
+                excluding: calls.onScreen && !banner,
                 child: child!,
               ),
             ),
-            if (calls.visible)
+            if (calls.onScreen)
               Theme(
                 data: appTheme(),
                 child: Overlay.wrap(
@@ -119,106 +120,77 @@ class _RingingScreen extends StatelessWidget {
               Text(
                 call.urgent ? 'Urgent call' : 'Incoming call',
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: 16,
                   color: call.urgent ? colors.error : colors.onSurfaceVariant,
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               Text(
                 call.agent,
                 textAlign: TextAlign.center,
-                maxLines: 3,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
-                ),
+                style: const TextStyle(fontSize: 34, color: Colors.white),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               Text(
                 call.source,
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 14, color: colors.onSurfaceVariant),
+                style: TextStyle(fontSize: 16, color: colors.onSurfaceVariant),
               ),
+              const SizedBox(height: 32),
               Expanded(
                 child: Center(
                   child: SingleChildScrollView(
-                    child: Text(
-                      call.reason,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 18,
-                        height: 1.4,
-                        color: Colors.white,
-                      ),
+                    child: Column(
+                      children: [
+                        ClipOval(
+                          child: Image.asset(
+                            'assets/app_icon.png',
+                            width: 128,
+                            height: 128,
+                          ),
+                        ),
+                        const SizedBox(height: 28),
+                        Text(
+                          call.reason,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 18,
+                            height: 1.4,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
+              const SizedBox(height: 24),
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  _CallButton(
+                  const SizedBox(width: 16),
+                  CallButton(
                     label: 'Decline',
                     icon: Icons.call_end,
-                    color: const Color(0xFFDA3633),
+                    color: callRed,
+                    size: 76,
                     onPressed: () => unawaited(calls.decline()),
                   ),
-                  _CallButton(
+                  CallButton(
                     label: 'Answer',
                     icon: Icons.call,
-                    color: const Color(0xFF2EA043),
+                    color: callGreen,
+                    size: 76,
                     onPressed: () => unawaited(calls.answer()),
                   ),
+                  const SizedBox(width: 16),
                 ],
               ),
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _CallButton extends StatelessWidget {
-  const _CallButton({
-    required this.label,
-    required this.icon,
-    required this.color,
-    required this.onPressed,
-  });
-
-  final String label;
-  final IconData icon;
-  final Color color;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: label,
-      excludeSemantics: true,
-      onTap: onPressed,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Material(
-            color: color,
-            shape: const CircleBorder(),
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: onPressed,
-              child: SizedBox.square(
-                dimension: 72,
-                child: Icon(icon, size: 32, color: Colors.white),
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(label, style: const TextStyle(color: Colors.white)),
-        ],
       ),
     );
   }

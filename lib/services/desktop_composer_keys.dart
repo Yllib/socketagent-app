@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../models/call_record.dart';
 import '../models/message.dart';
 
 /// The text of the newest prompt in [messages], for Up in an empty composer.
@@ -9,6 +10,7 @@ String? lastSentPrompt(List<ChatMessage> messages) => messages.reversed
       (message) =>
           message.sender == MessageSender.user &&
           message.type == MessageType.text &&
+          callMessagePart(message) == null &&
           message.textContent.trim().isNotEmpty,
     )
     .firstOrNull

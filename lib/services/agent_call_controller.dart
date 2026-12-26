@@ -14,7 +14,7 @@ class AgentCallController extends ChangeNotifier {
     required this.realtime,
     required Future<bool> Function(String serverId) connect,
     required bool Function(String serverId, Map<String, Object?> message) send,
-    required void Function(AgentCall call) ring,
+    required Future<bool> Function(AgentCall call) ring,
     required void Function(AgentCall call) stopRinging,
     CallWindow window = const CallWindow(),
   }) : _connect = connect,
@@ -31,13 +31,15 @@ class AgentCallController extends ChangeNotifier {
   final Future<bool> Function(String serverId) _connect;
   final bool Function(String serverId, Map<String, Object?> message) _send;
 
-  /// Shows or removes the ringing notification.
-  final void Function(AgentCall call) _ring;
+  /// Shows or removes the ringing notification. Showing it returns whether it is
+  /// a pop-up the user can answer, which makes a call screen here unneeded.
+  final Future<bool> Function(AgentCall call) _ring;
   final void Function(AgentCall call) _stopRinging;
   final CallWindow _window;
 
   AgentCall? _ringing;
   AgentCall? _active;
+  bool _inPopup = false;
   bool _connecting = false;
   String? _error;
   Timer? _expiry;
@@ -47,6 +49,9 @@ class AgentCallController extends ChangeNotifier {
 
   /// The call ringing on this device.
   AgentCall? get ringing => _ringing;
+
+  /// The ringing call shows in Android's pop-up, as while the phone is in use.
+  bool get inPopup => _ringing != null && _inPopup;
 
   /// The call this device answered. It stays until [close] so the user sees
   /// how it ended.
@@ -58,6 +63,9 @@ class AgentCallController extends ChangeNotifier {
   /// Why the call could not be answered.
   String? get error => _error;
   bool get visible => _ringing != null || _active != null;
+
+  /// Whether a call is on the app's own screen.
+  bool get onScreen => visible && !inPopup;
 
   /// The answered call has ended or failed, and only its screen is left.
   bool get _over =>
@@ -87,8 +95,10 @@ class AgentCallController extends ChangeNotifier {
     if (call != null && !call.live) present(call);
   }
 
-  /// Rings here, from the socket, a push or a tap on the notification.
-  void present(AgentCall call) {
+  /// Rings here, from the socket or a push. [opened] means the user tapped the
+  /// pop-up, or Android opened the app because the phone was locked or off, and
+  /// brings up the call screen.
+  void present(AgentCall call, {bool opened = false}) {
     if (_done.contains(call.callId) || call.expired) {
       if (!visible) unawaited(_window.ended());
       return;
@@ -105,14 +115,28 @@ class AgentCallController extends ChangeNotifier {
     final isNew = _ringing == null;
     _ringing = call;
     if (!isNew) {
-      unawaited(_window.shown());
+      if (opened && _inPopup) {
+        _inPopup = false;
+        notifyListeners();
+      } else if (!_inPopup) {
+        unawaited(_window.shown());
+      }
       return;
     }
-    _ring(call);
+    // Nothing shows here until it is known whether a pop-up does.
+    _inPopup = !opened;
+    unawaited(_ringOut(call));
     final expiresAt = call.expiresAt;
     if (expiresAt != null) {
       _expiry = Timer(expiresAt.difference(DateTime.now()), _finishRinging);
     }
+    notifyListeners();
+  }
+
+  Future<void> _ringOut(AgentCall call) async {
+    final popup = await _ring(call);
+    if (popup || !_inPopup || _ringing != call) return;
+    _inPopup = false;
     notifyListeners();
   }
 
@@ -195,6 +219,7 @@ class AgentCallController extends ChangeNotifier {
   @override
   void dispose() {
     _expiry?.cancel();
+    _ringing = null;
     realtime.removeListener(_onRealtime);
     super.dispose();
   }

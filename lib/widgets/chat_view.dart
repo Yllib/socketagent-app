@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import '../models/message.dart';
 import '../models/ai_response_report.dart';
 import '../models/traced_error.dart';
+import '../models/call_record.dart';
 import '../models/condensed_chat_rows.dart';
 import '../models/message_reconciliation.dart';
 import '../models/raw_event.dart';
@@ -45,6 +46,7 @@ import 'notification_receipt_card.dart';
 import 'socketagent_tool_card.dart';
 import 'prompt_notice_card.dart';
 import 'board_answers_card.dart';
+import 'call_card.dart';
 import '../models/project_board.dart';
 import '../models/composer_attachment.dart';
 import '../config/app_palette.dart';
@@ -633,7 +635,9 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
     if (row case CondensedVisibleRow(:final message)) {
       return _matchesTranscriptTarget(message);
     }
-    if (row case CondensedWorkRow(:final messages)) {
+    if (row
+        case CondensedWorkRow(:final messages) ||
+            CondensedCallRow(:final messages)) {
       return messages.any(_matchesTranscriptTarget);
     }
     return false;
@@ -836,7 +840,8 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
       final content = row.content;
       final message = switch (content) {
         CondensedVisibleRow(:final message) => message,
-        CondensedWorkRow(:final messages) => messages.firstOrNull,
+        CondensedWorkRow(:final messages) ||
+        CondensedCallRow(:final messages) => messages.firstOrNull,
       };
       if (message == null) continue;
       final time = message.timestamp;
@@ -1437,6 +1442,16 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
           CondensedVisibleRow(:final message) => _buildMessageContent(
             message,
             rowKey,
+          ),
+          CondensedCallRow(:final messages) => TimestampedChatCard(
+            id: _cardStateId(messages.first),
+            timestamp: messages.first.timestamp,
+            child: CallCard(
+              call: CallRecord.from(messages),
+              expanded: _expandedCards.contains(_cardStateId(messages.first)),
+              onExpandedChanged: (expanded) =>
+                  _setCardExpanded(messages.first, expanded),
+            ),
           ),
           CondensedWorkRow() => _buildCondensedWorkRow(row, rowKey),
         },

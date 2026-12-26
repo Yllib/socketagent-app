@@ -1,3 +1,4 @@
+import 'call_record.dart';
 import 'message.dart';
 import 'package:flutter/foundation.dart';
 
@@ -31,6 +32,7 @@ class CondensedChatRowsCache {
           message.thinkingTokens,
           message.thinkingDurationMs,
           isCondensedConversationMessage(message),
+          callMessagePart(message),
         ),
     ];
     if (listEquals(_inputs, inputs)) return _rows;
@@ -54,6 +56,44 @@ final class CondensedVisibleRow extends CondensedChatRow {
   const CondensedVisibleRow({required this.message, required super.keySeed});
 
   final ChatMessage message;
+}
+
+/// A call an agent placed to the user. Its questions, the agent's replies and
+/// how it ended all fold into the row where the call was placed.
+final class CondensedCallRow extends CondensedChatRow {
+  CondensedCallRow({required ChatMessage first, required super.keySeed})
+    : messages = [first];
+
+  final List<ChatMessage> messages;
+}
+
+/// Puts call messages into their rows while the rows are built in order.
+class _CallFolder {
+  CondensedCallRow? _open;
+  bool _seen = false;
+
+  /// The new row [message] starts, or whether it went into an earlier one.
+  /// Neither for a message that isn't part of a call.
+  ({CondensedCallRow? row, bool folded}) take(ChatMessage message, String key) {
+    const none = (row: null, folded: false);
+    final part = callMessagePart(message);
+    if (part == null) return none;
+    final open = _open;
+    if (part != CallMessagePart.placed && open != null) {
+      open.messages.add(message);
+      if (part == CallMessagePart.ended) _open = null;
+      return (row: null, folded: true);
+    }
+    // A reply or hang-up after the call ended failed, so it shows as a plain
+    // tool call. Before any call, the call itself is in older history.
+    final stray =
+        part == CallMessagePart.reply || part == CallMessagePart.hangUp;
+    if (stray && _seen) return none;
+    _seen = true;
+    final row = CondensedCallRow(first: message, keySeed: key);
+    _open = part == CallMessagePart.ended ? null : row;
+    return (row: row, folded: false);
+  }
 }
 
 final class CondensedWorkRow extends CondensedChatRow {
@@ -268,14 +308,18 @@ List<CondensedChatRow> buildCondensedChatRows(
   bool isProcessing = false,
   DateTime? now,
 }) {
+  final rows = <CondensedChatRow>[];
+  final calls = _CallFolder();
   if (!enabled) {
-    return [
-      for (final message in messages)
-        CondensedVisibleRow(message: message, keySeed: messageKey(message)),
-    ];
+    for (final message in messages) {
+      final key = messageKey(message);
+      final call = calls.take(message, key);
+      if (call.folded) continue;
+      rows.add(call.row ?? CondensedVisibleRow(message: message, keySeed: key));
+    }
+    return rows;
   }
 
-  final rows = <CondensedChatRow>[];
   final pending = <ChatMessage>[];
   String? previousVisibleKey;
 
@@ -312,12 +356,14 @@ List<CondensedChatRow> buildCondensedChatRows(
 
   for (final message in messages) {
     final key = messageKey(message);
-    if (isCondensedConversationMessage(message)) {
+    final call = calls.take(message, key);
+    if (call.folded) continue;
+    if (call.row != null || isCondensedConversationMessage(message)) {
       // The next visible message is the durable endpoint of the preceding
       // activity block. Its persisted timestamp keeps the elapsed duration
       // stable after live processing ends and across history reloads.
       flush(nextVisibleKey: key, completedAt: message.timestamp);
-      rows.add(CondensedVisibleRow(message: message, keySeed: key));
+      rows.add(call.row ?? CondensedVisibleRow(message: message, keySeed: key));
       previousVisibleKey = key;
     } else {
       pending.add(message);

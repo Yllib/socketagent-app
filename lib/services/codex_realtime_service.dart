@@ -65,6 +65,7 @@ class CodexRealtimeService extends ChangeNotifier {
   bool _readingLevels = false;
   bool _startSent = false;
   bool _itemTranscripts = false;
+  DateTime? _liveSince;
   bool _muted = false;
   bool _speakerphone = true;
   List<String> _voices = const [];
@@ -85,6 +86,9 @@ class CodexRealtimeService extends ChangeNotifier {
   bool get isLive =>
       _phase == CodexRealtimePhase.connecting ||
       _phase == CodexRealtimePhase.live;
+
+  /// When the other side came on the line. Null until then.
+  DateTime? get liveSince => _liveSince;
   bool get muted => _muted;
   bool get speakerphone => _speakerphone;
   List<String> get voices => _voices;
@@ -136,6 +140,7 @@ class CodexRealtimeService extends ChangeNotifier {
     _error = null;
     _sessionId = sessionId;
     _agentCall = agentCall;
+    _liveSince = null;
     _phase = CodexRealtimePhase.connecting;
     _startSent = false;
     notifyListeners();
@@ -303,6 +308,7 @@ class CodexRealtimeService extends ChangeNotifier {
     }
     if (_phase != CodexRealtimePhase.connecting) return;
     _phase = CodexRealtimePhase.live;
+    _liveSince = DateTime.now();
     await call.setMuted(_muted);
     await call.setSpeakerphone(_speakerphone);
     _levelTimer = Timer.periodic(_levelPollInterval, (_) => _pollLevels());

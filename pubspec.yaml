@@ -25,6 +25,8 @@ dependencies:
   open_filex: ^4.5.0
   file_picker: ^13.1.0
   flutter_local_notifications: ^22.3.1
+  call_notification:
+    path: third_party/call_notification
   timezone: ^0.11.1
   flutter_timezone: ^5.1.1
   pinenacl: ^0.6.0

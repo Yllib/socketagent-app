@@ -45,7 +45,7 @@ class _FakeCall implements RealtimeCall {
 }
 
 class _Fixture {
-  _Fixture({this.reachable = true}) {
+  _Fixture({this.reachable = true, this.popup = false}) {
     realtime = CodexRealtimeService(
       send: (message) => fail('A call must not go to the open chat'),
       sendTo: _send,
@@ -55,12 +55,18 @@ class _Fixture {
       realtime: realtime,
       connect: (_) async => reachable,
       send: _send,
-      ring: (call) => log.add('ring ${call.callId}'),
+      ring: (call) async {
+        log.add('ring ${call.callId}');
+        return popup;
+      },
       stopRinging: (call) => log.add('quiet ${call.callId}'),
     );
   }
 
   final bool reachable;
+
+  /// Whether Android shows the ringing call in its pop-up.
+  final bool popup;
   final call = _FakeCall();
   final log = <String>[];
   final sent = <Map<String, Object?>>[];
@@ -170,6 +176,41 @@ void main() {
     await f.calls.close();
     expect(f.sent.last, {'type': 'agent_call_hangup', 'callId': 'call-1'});
     expect(f.calls.visible, isFalse);
+  });
+
+  test(
+    'a call in the pop-up takes the screen only once it is opened',
+    () async {
+      final f = _Fixture(popup: true);
+      f.calls.present(_call());
+      await Future<void>.delayed(Duration.zero);
+      expect(f.calls.ringing, isNotNull);
+      expect(f.calls.onScreen, isFalse);
+      // The computer reports the same call again while it rings.
+      f.calls.onStatus('server-1', _call());
+      expect(f.calls.onScreen, isFalse);
+      f.calls.present(_call(), opened: true);
+      expect(f.calls.onScreen, isTrue);
+      expect(f.log, ['ring call-1']);
+    },
+  );
+
+  test(
+    'a call that Android opened the app for goes straight on screen',
+    () async {
+      final f = _Fixture(popup: true);
+      f.calls.present(_call(), opened: true);
+      expect(f.calls.onScreen, isTrue);
+      await Future<void>.delayed(Duration.zero);
+      expect(f.calls.onScreen, isTrue);
+    },
+  );
+
+  test('without a pop-up the call shows in the app', () async {
+    final f = _Fixture();
+    f.calls.present(_call());
+    await Future<void>.delayed(Duration.zero);
+    expect(f.calls.onScreen, isTrue);
   });
 
   test('a declined call does not ring again', () async {

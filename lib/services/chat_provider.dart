@@ -582,7 +582,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
               const Duration(seconds: 15),
             )),
     send: _connMgr.sendToServer,
-    ring: (call) => unawaited(NotificationService().showAgentCall(call)),
+    ring: NotificationService().showAgentCall,
     stopRinging: (call) =>
         unawaited(NotificationService().cancel(call.notificationId)),
   );

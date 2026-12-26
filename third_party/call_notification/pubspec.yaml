@@ -1,0 +1,16 @@
+name: call_notification
+description: Android's incoming call notification for agent calls. Part of SocketAgent.
+publish_to: none
+version: 1.0.0
+environment:
+  sdk: ^3.11.0
+  flutter: ">=3.24.0"
+dependencies:
+  flutter:
+    sdk: flutter
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.socketagent.callnotification
+        pluginClass: CallNotificationPlugin

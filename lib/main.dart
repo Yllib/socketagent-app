@@ -459,7 +459,7 @@ class _AppLauncherState extends State<AppLauncher>
     }
     final call = AgentCall.parse(payload);
     if (call != null) {
-      context.read<ChatProvider>().agentCalls.present(call);
+      context.read<ChatProvider>().agentCalls.present(call, opened: true);
       return;
     }
     final approval = DeviceApprovalPayload.parse(payload);

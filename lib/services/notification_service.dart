@@ -6,6 +6,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:flutter_timezone/flutter_timezone.dart';
+import 'package:call_notification/call_notification.dart';
 import '../models/agent_call.dart';
 import '../models/notification_navigation.dart';
 import '../config/app_distribution.dart';
@@ -287,6 +288,19 @@ class NotificationService {
     );
 
     await androidPlugin?.createNotificationChannel(
+      AndroidNotificationChannel(
+        callChannelId,
+        'Agent Calls',
+        description: 'Rings when an agent calls you',
+        importance: Importance.max,
+        sound: _ringtone,
+        audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+        vibrationPattern: Int64List.fromList([0, 1000, 1000]),
+        showBadge: false,
+      ),
+    );
+
+    await androidPlugin?.createNotificationChannel(
       const AndroidNotificationChannel(
         activeWorkChannelId,
         'Active Work',
@@ -422,19 +436,44 @@ class NotificationService {
     });
   }
 
-  /// Rings for an agent's call until it is answered, declined or over. On a
-  /// locked phone Android opens the app's call screen instead of a banner.
+  static const _ringtone = UriAndroidNotificationSound(
+    'content://settings/system/ringtone',
+  );
+
+  /// Rings for an agent's call until it is answered, declined or over. Android
+  /// shows it like a regular phone call: a pop-up while the phone is in use,
+  /// and the app's call screen while it is locked or off. False when there is
+  /// no such pop-up, so the app has to show the call itself.
   Future<bool> showAgentCall(AgentCall call) {
     // A browser tab rings on screen only.
     if (AppPlatform.isWeb) return Future<bool>.value(false);
     return _enqueueForId(call.notificationId, () async {
       if (!_isInitialized) await initialize(requestPermissions: false);
       try {
-        final expiresAt = call.expiresAt;
+        final timeoutMs =
+            call.expiresAt
+                ?.difference(DateTime.now())
+                .inMilliseconds
+                .clamp(1000, 120000) ??
+            60000;
         final body = [
           if (call.urgent) 'Urgent.',
           call.reason,
         ].where((part) => part.isNotEmpty).join(' ');
+        if (AppPlatform.isAndroid &&
+            await const CallNotification().show(
+              id: call.notificationId,
+              channelId: callChannelId,
+              caller: call.agent,
+              text: body,
+              source: call.source,
+              payload: call.encode(),
+              answerActionId: callAnswerActionId,
+              declineActionId: callDeclineActionId,
+              timeoutMs: timeoutMs,
+            )) {
+          return true;
+        }
         await _plugin.show(
           id: call.notificationId,
           title: '${call.agent} is calling',
@@ -453,17 +492,12 @@ class NotificationService {
               autoCancel: false,
               // The socket and a push can both report one call.
               onlyAlertOnce: true,
-              sound: const UriAndroidNotificationSound(
-                'content://settings/system/ringtone',
-              ),
+              sound: _ringtone,
               audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
               vibrationPattern: Int64List.fromList([0, 1000, 1000]),
               // FLAG_INSISTENT repeats the sound until the card goes.
               additionalFlags: Int32List.fromList([4]),
-              timeoutAfter: expiresAt
-                  ?.difference(DateTime.now())
-                  .inMilliseconds
-                  .clamp(1000, 120000),
+              timeoutAfter: timeoutMs,
               channelShowBadge: false,
               subText: call.source,
               styleInformation: BigTextStyleInformation(body),
@@ -476,7 +510,7 @@ class NotificationService {
           ),
         );
         _flashTaskbar();
-        return true;
+        return false;
       } catch (e) {
         debugPrint('[Notification] call show error: $e');
         return false;

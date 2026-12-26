@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_theme.dart';
 import '../services/chat_provider.dart';
 import '../services/codex_realtime_service.dart';
+import '../widgets/call_button.dart';
 import '../widgets/realtime_orb.dart';
 
 const _voicePreferenceKey = 'codex_realtime_voice';
@@ -192,20 +193,36 @@ class _RealtimeCallViewState extends State<RealtimeCallView> {
     super.dispose();
   }
 
-  String _status(CodexRealtimePhase phase, bool working) {
-    switch (phase) {
-      case CodexRealtimePhase.idle:
-      case CodexRealtimePhase.connecting:
-        return 'Connecting';
-      case CodexRealtimePhase.live:
-        if (working) return 'Working on it';
-        if (widget.service.muted) return 'Muted';
-        return 'Listening';
-      case CodexRealtimePhase.ended:
-        return 'Call ended';
-      case CodexRealtimePhase.failed:
-        return widget.service.error ?? 'Call failed';
+  /// The line under the title. It counts the time, as a phone does.
+  Widget _status(ThemeData theme, CodexRealtimePhase phase, bool working) {
+    final failure =
+        widget.failure ??
+        (phase == CodexRealtimePhase.failed
+            ? widget.service.error ?? 'Call failed'
+            : null);
+    final style = TextStyle(
+      fontSize: 16,
+      color: failure != null
+          ? theme.colorScheme.error
+          : theme.colorScheme.onSurfaceVariant,
+    );
+    final liveSince = widget.service.liveSince;
+    if (failure == null &&
+        phase == CodexRealtimePhase.live &&
+        !working &&
+        liveSince != null) {
+      return _CallTimer(since: liveSince, style: style);
     }
+    return Text(
+      failure ??
+          switch (phase) {
+            CodexRealtimePhase.ended => 'Call ended',
+            CodexRealtimePhase.live => 'Working on it',
+            _ => 'Connecting',
+          },
+      textAlign: TextAlign.center,
+      style: style,
+    );
   }
 
   @override
@@ -236,30 +253,32 @@ class _RealtimeCallViewState extends State<RealtimeCallView> {
       body: SafeArea(
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
-              child: Row(
-                children: [
-                  IconButton(
-                    tooltip: service.isLive ? 'End call' : 'Close',
-                    icon: const Icon(Icons.keyboard_arrow_down),
-                    onPressed: widget.onEnd,
-                  ),
-                  Expanded(
-                    child: Text(
-                      widget.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
+            // Keeps the title centered, with the voice menu in the corner.
+            Stack(
+              alignment: Alignment.topCenter,
+              children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB(24, _typing ? 12 : 44, 24, 0),
+                  child: Column(
+                    children: [
+                      Text(
+                        widget.title,
+                        maxLines: _typing ? 1 : 2,
+                        textAlign: TextAlign.center,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: _typing ? 20 : 28,
+                          color: Colors.white,
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 4),
+                      _status(theme, phase, working),
+                    ],
                   ),
-                  ?widget.trailing,
-                ],
-              ),
+                ),
+                if (widget.trailing case final trailing?)
+                  Positioned(top: 4, right: 8, child: trailing),
+              ],
             ),
             Expanded(
               flex: 5,
@@ -277,22 +296,6 @@ class _RealtimeCallViewState extends State<RealtimeCallView> {
                           color: accent,
                           dimmed: !live,
                           working: working,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 32),
-                      child: Text(
-                        widget.failure ?? _status(phase, working),
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 14,
-                          color:
-                              widget.failure != null ||
-                                  phase == CodexRealtimePhase.failed
-                              ? theme.colorScheme.error
-                              : theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
                     ),
@@ -364,61 +367,97 @@ class _RealtimeCallViewState extends State<RealtimeCallView> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: widget.endedActions,
                     )
-                  : Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        IconButton(
-                          tooltip: service.muted ? 'Unmute' : 'Mute',
-                          iconSize: 28,
-                          color: service.muted
-                              ? theme.colorScheme.error
-                              : Colors.white,
-                          icon: Icon(service.muted ? Icons.mic_off : Icons.mic),
-                          onPressed: live
-                              ? () =>
-                                    unawaited(service.setMuted(!service.muted))
-                              : null,
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            CallButton.toggle(
+                              label: 'Keyboard',
+                              icon: Icons.keyboard_alt_outlined,
+                              on: _typing,
+                              onPressed: live ? _toggleTyping : null,
+                            ),
+                            CallButton.toggle(
+                              label: 'Mute',
+                              icon: Icons.mic_off,
+                              on: service.muted,
+                              onPressed: live
+                                  ? () => unawaited(
+                                      service.setMuted(!service.muted),
+                                    )
+                                  : null,
+                            ),
+                            CallButton.toggle(
+                              label: 'Speaker',
+                              icon: Icons.volume_up,
+                              on: service.speakerphone,
+                              onPressed: live
+                                  ? () => unawaited(
+                                      service.setSpeakerphone(
+                                        !service.speakerphone,
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                          ],
                         ),
-                        IconButton(
-                          tooltip: service.speakerphone
-                              ? 'Use earpiece'
-                              : 'Use speaker',
-                          iconSize: 28,
-                          color: Colors.white,
-                          icon: Icon(
-                            service.speakerphone
-                                ? Icons.volume_up
-                                : Icons.hearing,
-                          ),
-                          onPressed: live
-                              ? () => unawaited(
-                                  service.setSpeakerphone(
-                                    !service.speakerphone,
-                                  ),
-                                )
-                              : null,
-                        ),
-                        IconButton(
-                          tooltip: 'Type instead',
-                          iconSize: 28,
-                          color: _typing ? accent : Colors.white,
-                          icon: const Icon(Icons.keyboard_alt_outlined),
-                          onPressed: live ? _toggleTyping : null,
-                        ),
-                        FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: theme.colorScheme.error,
-                            foregroundColor: theme.colorScheme.onError,
-                          ),
+                        SizedBox(height: _typing ? 8 : 20),
+                        CallButton(
+                          label: 'End',
+                          icon: Icons.call_end,
+                          color: callRed,
+                          size: _typing ? 56 : 76,
                           onPressed: widget.onEnd,
-                          icon: const Icon(Icons.call_end),
-                          label: const Text('End'),
                         ),
                       ],
                     ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _CallTimer extends StatefulWidget {
+  const _CallTimer({required this.since, required this.style});
+
+  final DateTime since;
+  final TextStyle style;
+
+  @override
+  State<_CallTimer> createState() => _CallTimerState();
+}
+
+class _CallTimerState extends State<_CallTimer> {
+  late final Timer _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _tick.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final time = DateTime.now().difference(widget.since);
+    String two(int value) => value.toString().padLeft(2, '0');
+    final minutes = two(time.inMinutes % 60);
+    final seconds = two(time.inSeconds % 60);
+    return Text(
+      time.inHours > 0
+          ? '${time.inHours}:$minutes:$seconds'
+          : '$minutes:$seconds',
+      style: widget.style.copyWith(
+        fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
   }

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Build
+import android.os.PowerManager
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -26,7 +27,9 @@ class CallLockScreen(private val activity: Activity) {
         val payload = intent?.getStringExtra("payload") ?: return
         if (!payload.startsWith("agent_call:")) return
         val keyguard = activity.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-        if (!keyguard.isKeyguardLocked) return
+        val power = activity.getSystemService(Context.POWER_SERVICE) as PowerManager
+        // A phone that is off but not locked yet still needs its screen turned on.
+        if (!keyguard.isKeyguardLocked && power.isInteractive) return
         if (cover == null) {
             cover = View(activity).also {
                 it.setBackgroundColor(Color.BLACK)
