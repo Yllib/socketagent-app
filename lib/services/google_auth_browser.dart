@@ -57,7 +57,7 @@ class BrowserGoogleAuth implements GoogleAuth {
   bool get isConfigured => GoogleAuthConfig.webClientId.isNotEmpty;
 
   @override
-  Future<GoogleSession?> restore() async => null;
+  Future<GoogleSession?> restore(String email) async => null;
 
   @override
   Future<GoogleSession> signIn() async {

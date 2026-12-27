@@ -8,6 +8,9 @@ class CallNotification {
 
   /// Rings on [channelId], which must exist. False when Android won't show it,
   /// for example because notifications are off.
+  ///
+  /// [keepPopup] shows the pop-up again every two seconds while it rings, since
+  /// Android drops it for good once the notification drawer opens.
   Future<bool> show({
     required int id,
     required String channelId,
@@ -18,6 +21,7 @@ class CallNotification {
     required String answerActionId,
     required String declineActionId,
     required int timeoutMs,
+    required bool keepPopup,
   }) async =>
       await _channel.invokeMethod<bool>('show', {
         'id': id,
@@ -29,6 +33,10 @@ class CallNotification {
         'answerActionId': answerActionId,
         'declineActionId': declineActionId,
         'timeoutMs': timeoutMs,
+        'keepPopup': keepPopup,
       }) ??
       false;
+
+  /// Removes the notification and stops bringing it back.
+  Future<void> stop(int id) => _channel.invokeMethod('stop', {'id': id});
 }

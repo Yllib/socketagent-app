@@ -65,7 +65,12 @@ class MainActivity : FlutterActivity() {
         // FlutterActivity has made its FlutterView the content by now.
         findViewById<FlutterView>(FLUTTER_VIEW_ID)?.let(ImeInsetRepair::install)
         // An activity Android rebuilds keeps the intent of a call that is long over.
-        if (savedInstanceState == null) callLockScreen.onIntent(intent)
+        if (savedInstanceState == null) callLockScreen.onIntent(intent, starting = true)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        callLockScreen.onStop()
     }
 
     override fun onResume() {
@@ -122,7 +127,7 @@ class MainActivity : FlutterActivity() {
                     pendingDeepLink = null
                 }
                 "callShown" -> {
-                    callLockScreen.shown()
+                    callLockScreen.uncover()
                     result.success(null)
                 }
                 "callEnded" -> {
@@ -355,7 +360,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onNewIntent(intent: Intent) {
         // First, so the app is covered before it can draw over the lock screen.
-        callLockScreen.onIntent(intent)
+        callLockScreen.onIntent(intent, starting = false)
         super.onNewIntent(intent)
         setIntent(intent)
         val isAssist = intent.action == Intent.ACTION_ASSIST ||

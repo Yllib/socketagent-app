@@ -166,6 +166,22 @@ class NotificationService {
     return 'notification_action:${Uri.encodeComponent(actionId)}:${Uri.encodeComponent(response.payload ?? '')}';
   }
 
+  /// The call that opened the app from its ringing notification, if one did,
+  /// and whether the user tapped Answer there. Decline stays a launch payload,
+  /// since it has no screen to show.
+  ({AgentCall call, bool answered})? takeLaunchCall() {
+    final payload = _launchPayload ?? '';
+    final action = parseNotificationAction(payload);
+    if (action != null && action.actionId != callAnswerActionId) return null;
+    final call = AgentCall.parse(action?.payload ?? payload);
+    if (call == null) return null;
+    _launchPayload = null;
+    return (call: call, answered: action != null);
+  }
+
+  @visibleForTesting
+  set launchPayload(String? payload) => _launchPayload = payload;
+
   String? takeLaunchPayload() {
     final payload = _launchPayload;
     _launchPayload = null;
@@ -444,7 +460,11 @@ class NotificationService {
   /// shows it like a regular phone call: a pop-up while the phone is in use,
   /// and the app's call screen while it is locked or off. False when there is
   /// no such pop-up, so the app has to show the call itself.
-  Future<bool> showAgentCall(AgentCall call) {
+  ///
+  /// [popup] brings the pop-up back while the call rings, after the
+  /// notification drawer or another pop-up covered it. It is off once the call
+  /// has the app's own screen.
+  Future<bool> showAgentCall(AgentCall call, {required bool popup}) {
     // A browser tab rings on screen only.
     if (AppPlatform.isWeb) return Future<bool>.value(false);
     return _enqueueForId(call.notificationId, () async {
@@ -471,6 +491,7 @@ class NotificationService {
               answerActionId: callAnswerActionId,
               declineActionId: callDeclineActionId,
               timeoutMs: timeoutMs,
+              keepPopup: popup,
             )) {
           return true;
         }
@@ -517,6 +538,14 @@ class NotificationService {
       }
     });
   }
+
+  /// Stops the ringing of [call].
+  Future<void> stopAgentCall(AgentCall call) => _enqueueForId(
+    call.notificationId,
+    () => AppPlatform.isAndroid
+        ? const CallNotification().stop(call.notificationId)
+        : _plugin.cancel(id: call.notificationId),
+  );
 
   Future<bool> showSessionCompletion({
     required int id,

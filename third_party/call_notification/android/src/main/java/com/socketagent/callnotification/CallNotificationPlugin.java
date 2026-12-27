@@ -1,5 +1,6 @@
 package com.socketagent.callnotification;
 
+import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -8,6 +9,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.media.RingtoneManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.service.notification.StatusBarNotification;
 import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.core.app.NotificationCompat;
@@ -22,6 +28,13 @@ import io.flutter.plugin.common.MethodChannel;
 public class CallNotificationPlugin implements FlutterPlugin, MethodChannel.MethodCallHandler {
   private static final int GREEN = 0xFF2EA043;
   private static final int RED = 0xFFDA3633;
+
+  private static final long REPEAT_MS = 2000;
+
+  // Shared by the engines in this process: a push rings from one, and the app
+  // that opens for the call is another.
+  private static final Handler main = new Handler(Looper.getMainLooper());
+  private static Runnable repeat;
 
   private MethodChannel channel;
   private Context context;
@@ -40,6 +53,12 @@ public class CallNotificationPlugin implements FlutterPlugin, MethodChannel.Meth
 
   @Override
   public void onMethodCall(@NonNull MethodCall call, @NonNull MethodChannel.Result result) {
+    if (call.method.equals("stop")) {
+      stopRepeating();
+      NotificationManagerCompat.from(context).cancel(call.<Integer>argument("id"));
+      result.success(null);
+      return;
+    }
     if (!call.method.equals("show")) {
       result.notImplemented();
       return;
@@ -58,6 +77,7 @@ public class CallNotificationPlugin implements FlutterPlugin, MethodChannel.Meth
     if (!canShow(channelId)) return false;
     int id = call.argument("id");
     int timeoutMs = call.argument("timeoutMs");
+    boolean keepPopup = call.argument("keepPopup");
     String payload = call.argument("payload");
     PendingIntent open = intent(id, id, "SELECT_NOTIFICATION", null, payload);
     PendingIntent answer =
@@ -73,7 +93,7 @@ public class CallNotificationPlugin implements FlutterPlugin, MethodChannel.Meth
             .setImportant(true)
             .build();
     String text = call.argument("text");
-    Notification notification =
+    NotificationCompat.Builder builder =
         new NotificationCompat.Builder(context, channelId)
             .setSmallIcon(icon)
             .setContentTitle(call.argument("caller"))
@@ -89,17 +109,57 @@ public class CallNotificationPlugin implements FlutterPlugin, MethodChannel.Meth
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setOngoing(true)
             .setAutoCancel(false)
-            // The socket and a push can both report one call.
-            .setOnlyAlertOnce(true)
             // Both are the channel's from Android 8.
             .setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))
-            .setVibrate(new long[] {0, 1000, 1000})
-            .setTimeoutAfter(timeoutMs)
-            .build();
-    // Repeats the ringtone until the notification goes.
+            .setVibrate(new long[] {0, 1000, 1000});
+    long endsAt = SystemClock.elapsedRealtime() + timeoutMs;
+    stopRepeating();
+    // The socket and a push can both report one call.
+    post(id, builder.setOnlyAlertOnce(true), endsAt);
+    if (keepPopup) {
+      repeat =
+          new Runnable() {
+            @Override
+            public void run() {
+              if (!isShowing(id) || SystemClock.elapsedRealtime() >= endsAt) return;
+              // Locked or off, the call has the whole screen.
+              if (inUse()) post(id, builder.setOnlyAlertOnce(false), endsAt);
+              main.postDelayed(this, REPEAT_MS);
+            }
+          };
+      main.postDelayed(repeat, REPEAT_MS);
+    }
+    return true;
+  }
+
+  /**
+   * Leaves the notification as it is. The activity calls this when a call opens it, so the pop-up
+   * doesn't come back over the call's own screen. Call it on the main thread.
+   */
+  public static void stopRepeating() {
+    if (repeat != null) main.removeCallbacks(repeat);
+    repeat = null;
+  }
+
+  /** Android keeps an insistent ringtone going when its notification is posted again. */
+  private void post(int id, NotificationCompat.Builder builder, long endsAt) {
+    long left = Math.max(1, endsAt - SystemClock.elapsedRealtime());
+    Notification notification = builder.setTimeoutAfter(left).build();
     notification.flags |= Notification.FLAG_INSISTENT;
     NotificationManagerCompat.from(context).notify(id, notification);
-    return true;
+  }
+
+  private boolean isShowing(int id) {
+    for (StatusBarNotification shown :
+        context.getSystemService(NotificationManager.class).getActiveNotifications()) {
+      if (shown.getId() == id) return true;
+    }
+    return false;
+  }
+
+  private boolean inUse() {
+    return context.getSystemService(PowerManager.class).isInteractive()
+        && !context.getSystemService(KeyguardManager.class).isKeyguardLocked();
   }
 
   private boolean canShow(String channelId) {

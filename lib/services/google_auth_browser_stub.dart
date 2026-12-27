@@ -12,7 +12,7 @@ class BrowserGoogleAuth implements GoogleAuth {
   @override
   bool get isConfigured => false;
   @override
-  Future<GoogleSession?> restore() async => null;
+  Future<GoogleSession?> restore(String email) async => null;
   @override
   Future<GoogleSession> signIn() => throw const GoogleAuthNotConfigured();
   @override

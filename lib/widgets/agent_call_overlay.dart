@@ -92,9 +92,12 @@ class _CallSurfaceState extends State<_CallSurface> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => unawaited(const CallWindow().shown()),
-    );
+    final binding = WidgetsBinding.instance;
+    binding.addPostFrameCallback((_) async {
+      // The app's very first frame can take a second to reach the screen.
+      await binding.waitUntilFirstFrameRasterized;
+      await const CallWindow().shown();
+    });
   }
 
   @override

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:app/models/agent_call.dart';
@@ -10,6 +11,7 @@ import 'package:app/services/codex_realtime_service.dart';
 import 'package:app/services/notification_service.dart';
 import 'package:app/services/push_notification_service.dart';
 import 'package:app/widgets/agent_call_overlay.dart';
+import 'package:app/widgets/call_startup.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -55,9 +57,9 @@ class _Fixture {
       realtime: realtime,
       connect: (_) async => reachable,
       send: _send,
-      ring: (call) async {
-        log.add('ring ${call.callId}');
-        return popup;
+      ring: (call, {required popup}) async {
+        log.add(popup ? 'ring ${call.callId}' : 'screen ${call.callId}');
+        return this.popup;
       },
       stopRinging: (call) => log.add('quiet ${call.callId}'),
     );
@@ -191,7 +193,7 @@ void main() {
       expect(f.calls.onScreen, isFalse);
       f.calls.present(_call(), opened: true);
       expect(f.calls.onScreen, isTrue);
-      expect(f.log, ['ring call-1']);
+      expect(f.log, ['ring call-1', 'screen call-1']);
     },
   );
 
@@ -419,8 +421,13 @@ void main() {
       provider.agentCalls.present(_call());
       await tester.pump();
       await tester.tap(find.byIcon(Icons.call));
-      await tester.pump();
-      await tester.pump();
+      // It first waits for the saved computers to load.
+      for (var i = 0; i < 50 && provider.agentCalls.connecting; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
       expect(find.text('Could not reach the computer'), findsOneWidget);
       expect(find.text('Private chat').hitTestable(), findsNothing);
       await tester.tap(find.text('Close'));
@@ -505,5 +512,42 @@ void main() {
     expect(find.text('End'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     service.dispose();
+  });
+
+  test('a tapped notification hands its call over once', () {
+    final notifications = NotificationService();
+    String action(String id) =>
+        'notification_action:$id:${Uri.encodeComponent(_call().encode())}';
+
+    notifications.launchPayload = action(callAnswerActionId);
+    final answered = notifications.takeLaunchCall()!;
+    expect(answered.call.callId, 'call-1');
+    expect(answered.answered, isTrue);
+    expect(notifications.takeLaunchPayload(), isNull);
+
+    notifications.launchPayload = _call().encode();
+    expect(notifications.takeLaunchCall()!.answered, isFalse);
+
+    // Decline has no screen, and other notifications are not calls.
+    for (final other in [action(callDeclineActionId), 'session:s1']) {
+      notifications.launchPayload = other;
+      expect(notifications.takeLaunchCall(), isNull);
+      expect(notifications.takeLaunchPayload(), other);
+    }
+  });
+
+  testWidgets('a call that opened the app shows before the app has loaded', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    final provider = ChatProvider();
+    unawaited(provider.agentCalls.answer(_call()));
+    await tester.pumpWidget(CallStartup(provider: provider));
+    expect(find.text('Release helper'), findsOneWidget);
+    expect(find.text('End'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    provider.dispose();
+    await tester.pump(const Duration(minutes: 1));
   });
 }

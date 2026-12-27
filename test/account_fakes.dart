@@ -543,7 +543,8 @@ class FakeGoogleAuth implements GoogleAuth {
       GoogleSession(email: 'billy@example.com', accessToken: () async => token);
 
   @override
-  Future<GoogleSession?> restore() async => signedIn ? _session : null;
+  Future<GoogleSession?> restore(String email) async =>
+      signedIn ? _session : null;
 
   @override
   Future<GoogleSession> signIn() async {

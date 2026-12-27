@@ -14,7 +14,7 @@ class AgentCallController extends ChangeNotifier {
     required this.realtime,
     required Future<bool> Function(String serverId) connect,
     required bool Function(String serverId, Map<String, Object?> message) send,
-    required Future<bool> Function(AgentCall call) ring,
+    required Future<bool> Function(AgentCall call, {required bool popup}) ring,
     required void Function(AgentCall call) stopRinging,
     CallWindow window = const CallWindow(),
   }) : _connect = connect,
@@ -31,9 +31,10 @@ class AgentCallController extends ChangeNotifier {
   final Future<bool> Function(String serverId) _connect;
   final bool Function(String serverId, Map<String, Object?> message) _send;
 
-  /// Shows or removes the ringing notification. Showing it returns whether it is
-  /// a pop-up the user can answer, which makes a call screen here unneeded.
-  final Future<bool> Function(AgentCall call) _ring;
+  /// Shows or removes the ringing notification. With `popup` it stays a pop-up
+  /// over other apps while it rings. Showing it returns whether it is one the
+  /// user can answer, which makes a call screen here unneeded.
+  final Future<bool> Function(AgentCall call, {required bool popup}) _ring;
   final void Function(AgentCall call) _stopRinging;
   final CallWindow _window;
 
@@ -117,6 +118,7 @@ class AgentCallController extends ChangeNotifier {
     if (!isNew) {
       if (opened && _inPopup) {
         _inPopup = false;
+        unawaited(_ring(call, popup: false));
         notifyListeners();
       } else if (!_inPopup) {
         unawaited(_window.shown());
@@ -134,7 +136,7 @@ class AgentCallController extends ChangeNotifier {
   }
 
   Future<void> _ringOut(AgentCall call) async {
-    final popup = await _ring(call);
+    final popup = await _ring(call, popup: _inPopup);
     if (popup || !_inPopup || _ringing != call) return;
     _inPopup = false;
     notifyListeners();

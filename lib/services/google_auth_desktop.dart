@@ -58,7 +58,7 @@ class DesktopGoogleAuth implements GoogleAuth {
   }
 
   @override
-  Future<GoogleSession?> restore() async {
+  Future<GoogleSession?> restore(String email) async {
     if (!isConfigured) return null;
     final raw = await _storage.getGoogleSession();
     if (raw == null) return null;

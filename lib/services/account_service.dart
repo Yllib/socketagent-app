@@ -443,9 +443,9 @@ class AccountService extends ChangeNotifier {
         _forgetAccount();
       }
     }
-    if (_googleEmail != null) {
+    if (_googleEmail case final email?) {
       try {
-        _session = await _google.restore();
+        _session = await _google.restore(email);
       } catch (error) {
         debugPrint('[Account] Google restore failed: ${error.runtimeType}');
       }

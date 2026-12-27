@@ -268,11 +268,11 @@ class PushNotificationService {
       if (foreground && onAgentCall != null) {
         onAgentCall!(call);
       } else {
-        await notifications.showAgentCall(call);
+        await notifications.showAgentCall(call, popup: true);
       }
       return;
     }
-    await notifications.cancel(call.notificationId);
+    await notifications.stopAgentCall(call);
     if (data['missed'] != 'true') return;
     await notifications.showInstant(
       id: notificationIdForData(data, ''),

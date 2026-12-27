@@ -573,18 +573,20 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// Calls agents place to this device with CallUser.
   late final AgentCallController agentCalls = AgentCallController(
     realtime: codexRealtime,
-    connect: (serverId) async =>
-        // A late push can name a computer that is gone from this app.
-        _serverConfigs.any((server) => server.id == serverId) &&
-        (_connMgr.statusOf(serverId) == ConnectionStatus.connected ||
-            await _connMgr.reconnectAndWait(
-              serverId,
-              const Duration(seconds: 15),
-            )),
+    connect: (serverId) async {
+      // A call can open the app, and is answered while it still loads.
+      await _computersLoaded.future;
+      // A late push can name a computer that is gone from this app.
+      return _serverConfigs.any((server) => server.id == serverId) &&
+          (_connMgr.statusOf(serverId) == ConnectionStatus.connected ||
+              await _connMgr.reconnectAndWait(
+                serverId,
+                const Duration(seconds: 15),
+              ));
+    },
     send: _connMgr.sendToServer,
     ring: NotificationService().showAgentCall,
-    stopRinging: (call) =>
-        unawaited(NotificationService().cancel(call.notificationId)),
+    stopRinging: (call) => unawaited(NotificationService().stopAgentCall(call)),
   );
   final AsrModelManager _asrModelManager = AsrModelManager();
   late final LocalSpeechService _speech = LocalSpeechService(_asrModelManager);
@@ -1233,6 +1235,9 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   static const Duration _subscriptionRefreshInterval = Duration(hours: 6);
 
   final Completer<void> _settingsLoaded = Completer<void>();
+
+  /// Done once the saved computers are known and connecting, or never will be.
+  final Completer<void> _computersLoaded = Completer<void>();
   Completer<Map<String, dynamic>>? _pendingCwdCheck;
   String? _pendingCwdCheckRequestId;
   String? _pendingCwdCheckServerId;
@@ -2914,6 +2919,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     });
     unawaited(
       _loadSettings().catchError((Object error, StackTrace stack) {
+        if (!_computersLoaded.isCompleted) _computersLoaded.complete();
         if (!_settingsLoaded.isCompleted) {
           _settingsLoaded.completeError(error, stack);
         } else {
@@ -3412,6 +3418,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     await _connMgr.setServers(_serverConfigs);
     await _restoreDownloads();
     _connMgr.connectAll();
+    _computersLoaded.complete();
 
     await _speech.loadSettings();
 

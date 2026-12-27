@@ -17,6 +17,7 @@ import 'services/windows_preferences_worker.dart';
 import 'services/theme_mode_controller.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'widgets/agent_call_overlay.dart';
+import 'widgets/call_startup.dart';
 import 'widgets/desktop_window_frame.dart';
 import 'widgets/desktop_startup.dart';
 import 'widgets/session_window.dart';
@@ -69,6 +70,7 @@ void main() async {
 }
 
 Future<Widget> _initializeApp() async {
+  final loading = Stopwatch()..start();
   initializeDesktopAudio();
   await _verifyDistribution();
   if (AppPlatform.isWindows) {
@@ -81,6 +83,9 @@ Future<Widget> _initializeApp() async {
   await NotificationService().initialize();
   final chatProvider = ChatProvider();
   chatProvider.connMgr.watchNetworkChanges();
+  if (AppPlatform.isAndroid && _showLaunchCall(chatProvider)) {
+    debugPrint('[Startup] call shown at ${loading.elapsedMilliseconds} ms');
+  }
   try {
     await chatProvider.settingsReady;
     final themeMode = await ThemeModeController.load();
@@ -91,11 +96,29 @@ Future<Widget> _initializeApp() async {
     }
     if (AppPlatform.isAndroid) await PushNotificationService().initialize();
     unawaited(XrController.shared.init());
+    debugPrint('[Startup] app loaded at ${loading.elapsedMilliseconds} ms');
     return ClaudeAssistantApp(chatProvider: chatProvider, themeMode: themeMode);
   } catch (_) {
     chatProvider.dispose();
     rethrow;
   }
+}
+
+/// When a call opened the app, shows it at once and returns true. The rest of
+/// the app loads behind it.
+bool _showLaunchCall(ChatProvider provider) {
+  final launch = NotificationService().takeLaunchCall();
+  if (launch == null) return false;
+  final calls = provider.agentCalls;
+  if (launch.answered) {
+    unawaited(calls.answer(launch.call));
+  } else {
+    calls.present(launch.call, opened: true);
+  }
+  // A call that already ended has nothing to show.
+  if (!calls.onScreen) return false;
+  runApp(CallStartup(provider: provider));
+  return true;
 }
 
 Future<void> _verifyDistribution() async {
