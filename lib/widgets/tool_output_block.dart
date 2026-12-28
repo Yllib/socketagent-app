@@ -183,9 +183,8 @@ class ToolOutputBlock extends StatefulWidget {
   /// of the viewport while the card's own header is scrolled away.
   final bool headerOnly;
 
-  /// Moves this card's running Bash command to the background, by its
-  /// tool use id. Null hides the menu, as when the server cannot do it.
-  final ValueChanged<String>? onBackgroundTask;
+  /// The menu this card shows while its tool runs in the foreground.
+  final RunningToolActions? runningActions;
 
   const ToolOutputBlock({
     super.key,
@@ -195,7 +194,7 @@ class ToolOutputBlock extends StatefulWidget {
     this.expanded,
     this.onExpansionChanged,
     this.onImageInspectionChanged,
-    this.onBackgroundTask,
+    this.runningActions,
     this.headerOnly = false,
   });
 
@@ -445,15 +444,7 @@ class _ToolOutputBlockState extends State<ToolOutputBlock> {
         patchDiff != null ||
         _hasImage;
     final isBg = widget.message.isBackgrounded;
-    final toolUseId = widget.message.toolUseId;
-    final onBackground = widget.onBackgroundTask;
-    final canBackground =
-        onBackground != null &&
-        _isBash &&
-        !isBg &&
-        !(gotResult && !isStreaming) &&
-        toolUseId != null &&
-        toolUseId.isNotEmpty;
+    final runningActions = isBg ? null : widget.runningActions;
 
     return Container(
       margin: widget.headerOnly
@@ -495,24 +486,7 @@ class _ToolOutputBlockState extends State<ToolOutputBlock> {
                   ),
                   if (isBg) ...[
                     const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 5,
-                        vertical: 1,
-                      ),
-                      decoration: BoxDecoration(
-                        color: context.palette.yellow.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        'BG',
-                        style: GoogleFonts.jetBrainsMono(
-                          fontSize: 9,
-                          fontWeight: FontWeight.bold,
-                          color: context.palette.yellow,
-                        ),
-                      ),
-                    ),
+                    const BackgroundBadge(),
                   ],
                   const SizedBox(width: 8),
                   Expanded(
@@ -573,9 +547,10 @@ class _ToolOutputBlockState extends State<ToolOutputBlock> {
                       color: context.palette.textMuted,
                     )
                   else ...[
-                    if (canBackground)
+                    if (runningActions != null)
                       RunningTaskMenu(
-                        onBackground: () => onBackground(toolUseId),
+                        onBackground: runningActions.onBackground,
+                        onInterrupt: runningActions.onInterrupt,
                       ),
                     if (elapsed > 0)
                       Padding(

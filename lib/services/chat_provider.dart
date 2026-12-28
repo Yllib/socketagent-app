@@ -1206,6 +1206,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   int _browserRequestCount = 0;
   final List<Completer<List<BrowserProfile>>> _browserProfileRequests = [];
   final Set<String> _serversWithClaudeBackgroundTasks = {};
+  final Set<String> _serversWithToolControls = {};
   final Set<String> _serversWithClaudeAdditionalDirectories = {};
   // Servers that store task dismissals for every device (dismiss_tasks).
   final Set<String> _serversWithTaskDismissals = {};
@@ -6675,6 +6676,11 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
                 _serversWithClaudeBackgroundTasks.add(serverId);
               } else {
                 _serversWithClaudeBackgroundTasks.remove(serverId);
+              }
+              if (msg['toolControls'] is Map) {
+                _serversWithToolControls.add(serverId);
+              } else {
+                _serversWithToolControls.remove(serverId);
               }
               final browserSessions = msg['browserSessions'];
               if (browserSessions is Map &&
@@ -21327,22 +21333,44 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// Whether a running Claude command in the active session can move to the
-  /// background. Codex has no equivalent.
-  bool get canBackgroundClaudeTasks {
+  /// What the menu on [message]'s running tool card can do: keep the call
+  /// running in the background, or drop it when it cannot run there. Null
+  /// when the agent is not waiting on this call or the server is too old.
+  RunningToolActions? runningToolActions(ChatMessage message) {
     final serverId = activeSessionServerId;
-    return activeSessionIsClaude &&
-        serverId != null &&
-        _serversWithClaudeBackgroundTasks.contains(serverId);
-  }
-
-  /// Moves the running Bash command or subagent started by [toolUseId] to the
-  /// background, so the turn carries on while it keeps running.
-  void backgroundTask(String toolUseId) {
-    _sendToActiveSessionServer({
-      'type': 'background_task',
-      'toolUseId': toolUseId,
-    });
+    final tool = message.toolName;
+    final toolUseId = message.toolUseId ?? '';
+    if (serverId == null ||
+        tool == null ||
+        toolUseId.isEmpty ||
+        message.parentToolUseId != null ||
+        !_isProcessing) {
+      return null;
+    }
+    final hasControls = _serversWithToolControls.contains(serverId);
+    final canBackground = switch (tool) {
+      _ when socketAgentToolNames.contains(tool) => hasControls,
+      'Bash' when _activeSessionBackend == 'codex' => hasControls,
+      'Bash' || 'Task' || 'Agent' when activeSessionIsClaude =>
+        _serversWithClaudeBackgroundTasks.contains(serverId),
+      _ => false,
+    };
+    if (canBackground) {
+      return (
+        onBackground: () => _sendToActiveSessionServer({
+          'type': 'background_task',
+          'toolUseId': toolUseId,
+        }),
+        onInterrupt: null,
+      );
+    }
+    // A subagent's card outlives the call that started it on other backends.
+    if (!hasControls || tool == 'Task' || tool == 'Agent') return null;
+    return (
+      onBackground: null,
+      onInterrupt: () =>
+          _sendToActiveSessionServer({'type': 'interrupt_tool', 'tool': tool}),
+    );
   }
 
   void stopTask(String taskId) {

@@ -2001,11 +2001,8 @@ class SessionView implements ChatProvider {
   @override
   void dismissTodos() => _in(() => _provider.dismissTodos());
   @override
-  bool get canBackgroundClaudeTasks =>
-      _in(() => _provider.canBackgroundClaudeTasks);
-  @override
-  void backgroundTask(String toolUseId) =>
-      _in(() => _provider.backgroundTask(toolUseId));
+  RunningToolActions? runningToolActions(ChatMessage message) =>
+      _in(() => _provider.runningToolActions(message));
   @override
   void stopTask(String taskId) => _in(() => _provider.stopTask(taskId));
   @override

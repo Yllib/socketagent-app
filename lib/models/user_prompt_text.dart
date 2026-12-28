@@ -341,8 +341,11 @@ ParsedUserPrompt parseUserPrompt(
   }
 
   // Monitor output renders as its own card, and a delegation report is context
-  // for the supervising agent that the child session already shows in full.
+  // for the supervising agent that the child session already shows in full. A
+  // <socketagent_tool_ message tells the agent about a tool call that moved to
+  // the background or was interrupted, which its card shows.
   if (text.startsWith('[Monitor: ') ||
+      text.startsWith('<socketagent_tool_') ||
       text.startsWith('<socketagent_delegation_report ')) {
     return ParsedUserPrompt(text: '', notices: notices, hidden: true);
   }

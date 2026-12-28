@@ -31,6 +31,11 @@ void main() {
         expect(provider.pendingOutgoing, hasLength(1));
         await send({'type': 'prompt_received', 'messageId': persisted.id});
         expect(provider.pendingOutgoing, isEmpty);
+        // The saved copy goes after the one in memory, later on a busy machine.
+        for (var i = 0; i < 100; i++) {
+          if ((await OutgoingQueue().load()).isEmpty) break;
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
         expect(await OutgoingQueue().load(), isEmpty);
       }, onClientMessage: received.add);
     },

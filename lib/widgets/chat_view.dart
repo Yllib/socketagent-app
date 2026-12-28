@@ -98,9 +98,9 @@ class ChatView extends StatefulWidget {
   /// Opens another session, such as the chat that sent a session message.
   final void Function(String sessionId)? onOpenSession;
 
-  /// Moves a running Bash command or subagent to the background by tool use
-  /// id. Null when the session's server cannot.
-  final ValueChanged<String>? onBackgroundTask;
+  /// What the menu on a running tool or subagent card can do. A null result
+  /// shows no menu.
+  final RunningToolActions? Function(ChatMessage message)? runningToolActions;
   final VoidCallback? onDismissTodos;
   final bool showCodexPlan;
   final bool codexRewind;
@@ -167,7 +167,7 @@ class ChatView extends StatefulWidget {
     this.onLoadMore,
     this.onStopTask,
     this.onOpenSession,
-    this.onBackgroundTask,
+    this.runningToolActions,
     this.onDismissTodos,
     this.showCodexPlan = true,
     this.codexRewind = false,
@@ -1122,7 +1122,7 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
         expanded: _expandedCards.contains(stateId),
         onExpansionChanged: (expanded, {required hasImage}) =>
             _setCardExpanded(owner, expanded),
-        onBackgroundTask: widget.onBackgroundTask,
+        runningActions: widget.runningToolActions?.call(msg),
       ),
     );
   }
@@ -1810,7 +1810,10 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
           return ReminderCard(message: msg);
         }
         if (SocketAgentToolCard.supports(msg)) {
-          return SocketAgentToolCard(message: msg);
+          return SocketAgentToolCard(
+            message: msg,
+            runningActions: widget.runningToolActions?.call(msg),
+          );
         }
         if (CodexActivityCard.supports(msg)) {
           return CodexActivityCard(message: msg);
@@ -1843,7 +1846,7 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
             onExpandedChanged: (expanded) => _setCardExpanded(msg, expanded),
             sourceServerId: widget.serverId,
             onReadAloud: widget.onReadAloud,
-            onBackgroundTask: widget.onBackgroundTask,
+            onBackground: widget.runningToolActions?.call(msg)?.onBackground,
             // Codex has no per-agent stop.
             onStopTask: widget.subagentTasks[toolUseId]?['source'] == 'codex'
                 ? null

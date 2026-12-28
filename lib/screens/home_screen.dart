@@ -894,7 +894,7 @@ class _ChatScreenState extends State<_ChatScreen> {
             ),
             title: const Text('Next step'),
             subtitle: const Text(
-              'When the current tool finishes (default)',
+              'A slow tool moves to the background (default)',
               style: TextStyle(fontSize: 11),
             ),
             dense: true,
@@ -1706,9 +1706,7 @@ class _ChatScreenState extends State<_ChatScreen> {
                                 serverId: provider.activeSessionServerId,
                               ),
                             ),
-                            onBackgroundTask: provider.canBackgroundClaudeTasks
-                                ? provider.backgroundTask
-                                : null,
+                            runningToolActions: provider.runningToolActions,
                             onDismissTodos: () => _setPanelHidden(
                               provider,
                               SessionPanel.tasks,

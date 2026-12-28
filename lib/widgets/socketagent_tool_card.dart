@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../models/message.dart';
+import 'running_task_menu.dart';
 import 'scroll_passthrough.dart';
 import 'structured_data_view.dart';
 import '../config/app_palette.dart';
@@ -10,7 +11,14 @@ import 'second_ticker.dart';
 class SocketAgentToolCard extends StatefulWidget {
   final ChatMessage message;
 
-  const SocketAgentToolCard({super.key, required this.message});
+  /// The menu this card shows while its tool runs in the foreground.
+  final RunningToolActions? runningActions;
+
+  const SocketAgentToolCard({
+    super.key,
+    required this.message,
+    this.runningActions,
+  });
 
   static bool supports(ChatMessage message) => const {
     'ScheduleTask',
@@ -91,6 +99,8 @@ class _SocketAgentToolCardState extends State<SocketAgentToolCard> {
     final output = widget.message.toolOutput?.trim() ?? '';
     final decodedOutput = decodeJsonDocument(output);
     final hasDetails = _input.isNotEmpty || output.isNotEmpty;
+    final isBackgrounded = widget.message.isBackgrounded;
+    final runningActions = isBackgrounded ? null : widget.runningActions;
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
@@ -120,6 +130,10 @@ class _SocketAgentToolCardState extends State<SocketAgentToolCard> {
                       color: accent,
                     ),
                   ),
+                  if (isBackgrounded) ...[
+                    const SizedBox(width: 6),
+                    const BackgroundBadge(),
+                  ],
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -132,9 +146,14 @@ class _SocketAgentToolCardState extends State<SocketAgentToolCard> {
                       ),
                     ),
                   ),
-                  if (widget.message.toolStreaming)
-                    RunningIndicator(size: 14, strokeWidth: 2, color: accent)
-                  else
+                  if (widget.message.toolStreaming) ...[
+                    if (runningActions != null)
+                      RunningTaskMenu(
+                        onBackground: runningActions.onBackground,
+                        onInterrupt: runningActions.onInterrupt,
+                      ),
+                    RunningIndicator(size: 14, strokeWidth: 2, color: accent),
+                  ] else
                     Icon(
                       _expanded ? Icons.expand_less : Icons.expand_more,
                       size: 18,

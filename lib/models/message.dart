@@ -10,6 +10,36 @@ enum MessageSender { user, assistant, system }
 /// state here: a transcript [ChatMessage.uuid] already says the agent has it.
 enum MessageDelivery { queued, received, failed }
 
+/// What the menu on a running tool card can do. Null hides an entry.
+typedef RunningToolActions = ({
+  void Function()? onBackground,
+  void Function()? onInterrupt,
+});
+
+/// SocketAgent's own tools, by normalized name. A running call to one can move
+/// to the background on every backend.
+const socketAgentToolNames = {
+  'HtmlPlan',
+  'PrivateIntegrationAuth',
+  'BrowserSession',
+  'SearchSkills',
+  'ReadSkill',
+  'Speak',
+  'SendFile',
+  'RequestSecureInput',
+  'ScheduleReminder',
+  'NotifyUser',
+  'CallUser',
+  'ScheduleTask',
+  'TaskBatch',
+  'ProjectBoard',
+  'ReportSubagentAssignment',
+  'AgentSession',
+  'Computers',
+  'Remember',
+  'SessionMemory',
+};
+
 String normalizeSocketAgentToolName(String rawName) {
   for (final prefix in const [
     'mcp__app__',

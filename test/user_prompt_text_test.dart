@@ -50,6 +50,10 @@ void main() {
   test('monitor injections and delegation reports stay hidden', () {
     expect(parse('[Monitor: build] tests failed').hidden, isTrue);
     expect(parse('<socketagent_delegation_report id="1">done').hidden, isTrue);
+    expect(
+      parse('<socketagent_tool_result tool="Computers">\ndone').hidden,
+      isTrue,
+    );
     final restart = parse('[System: SocketAgent restarted]');
     expect(restart.hidden, isTrue);
     expect(restart.text, isEmpty);

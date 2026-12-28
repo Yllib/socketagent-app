@@ -26,8 +26,8 @@ class SubAgentCard extends StatefulWidget {
   final String? sourceServerId;
   final ValueChanged<String>? onReadAloud;
 
-  /// Moves this running subagent to the background, by its tool use id.
-  final ValueChanged<String>? onBackgroundTask;
+  /// Moves this running subagent to the background.
+  final VoidCallback? onBackground;
 
   /// Stops this running subagent, by its tool use id. The menu hides when
   /// neither callback applies.
@@ -47,7 +47,7 @@ class SubAgentCard extends StatefulWidget {
     this.greenTheme = false,
     this.sourceServerId,
     this.onReadAloud,
-    this.onBackgroundTask,
+    this.onBackground,
     this.onStopTask,
     this.expanded,
     this.onExpandedChanged,
@@ -256,15 +256,13 @@ class _SubAgentCardState extends State<SubAgentCard> {
                   if (widget.isRunning) ...[
                     if ((widget.message.toolUseId ?? '') case final toolUseId
                         when toolUseId.isNotEmpty &&
-                            ((widget.onBackgroundTask != null &&
+                            ((widget.onBackground != null &&
                                     !widget.message.isBackgrounded) ||
                                 widget.onStopTask != null))
                       RunningTaskMenu(
-                        onBackground:
-                            widget.onBackgroundTask != null &&
-                                !widget.message.isBackgrounded
-                            ? () => widget.onBackgroundTask!(toolUseId)
-                            : null,
+                        onBackground: widget.message.isBackgrounded
+                            ? null
+                            : widget.onBackground,
                         onStop: widget.onStopTask != null
                             ? () => widget.onStopTask!(toolUseId)
                             : null,
