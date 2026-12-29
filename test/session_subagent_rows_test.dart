@@ -38,6 +38,7 @@ Map<String, dynamic> _row({bool running = true}) => {
   'messagePreview': '',
   'running': running,
   'notifyUser': true,
+  'model': 'claude-opus-5-6',
   'subagents': [
     _outer.toJson(),
     _inner.toJson(),
@@ -54,10 +55,12 @@ void main() {
       final live = (await loadSessionList([_row(running: false)])).single;
       expect(live.subagents.map((s) => s.toolUseId), ['outer', 'inner']);
       expect(live.notifyUser, isTrue);
+      expect(live.model, 'claude-opus-5-6');
 
       // A chat list saved on the phone says nothing about what runs now.
       final cached = (await loadSessionList([_row()], cached: true)).single;
       expect(cached.subagents, isEmpty);
+      expect(cached.model, 'claude-opus-5-6');
     },
   );
 
@@ -149,6 +152,10 @@ void main() {
     expect(shortModelName('fable'), 'Fable');
     expect(shortModelName('claude-sonnet-4-5-20250929'), 'Sonnet 4.5');
     expect(shortModelName('gpt-6.3-astra'), 'GPT-6.3 Astra');
+    expect(shortModelName('claude-opus-5-6'), 'Opus 5.6');
+    expect(shortModelName('claude-opus-5'), 'Opus 5');
+    expect(shortModelName('claude-fable-5-1[1m]'), 'Fable 5.1');
+    expect(shortModelName('gemini-4-neon'), 'Gemini 4 Neon');
   });
 
   test('the scroll target waits for its own chat, and clears once', () async {

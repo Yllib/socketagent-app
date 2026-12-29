@@ -155,24 +155,22 @@ Color effortColor(BuildContext context, String effort, {bool off = false}) {
 
 /// A short name for a model ID, as "Sonnet 4.5" for "claude-sonnet-4-5".
 String shortModelName(String modelId) {
-  var s = modelId.replaceFirst(RegExp(r'^claude-'), '');
-  s = s.replaceFirst(RegExp(r'-\d{8}$'), '');
-  if (s.startsWith('gpt-')) {
-    final [version, ...words] = s.substring(4).split('-');
-    return [
-      'GPT-$version',
-      for (final word in words)
-        if (word.isNotEmpty) word[0].toUpperCase() + word.substring(1),
-    ].join(' ');
-  }
-  final match = RegExp(r'^(\w+)-(\d+)-(\d+)').firstMatch(s);
-  if (match != null) {
-    final family = match.group(1)!;
-    return '${family[0].toUpperCase()}${family.substring(1)} '
-        '${match.group(2)}.${match.group(3)}';
-  }
-  if (s.isNotEmpty) return s[0].toUpperCase() + s.substring(1);
-  return modelId;
+  // The date and a "[1m]" context suffix don't help tell models apart.
+  final id = modelId
+      .replaceFirst(RegExp(r'\[[^\]]*\]$'), '')
+      .replaceFirst(RegExp(r'^claude-'), '')
+      .replaceFirst(RegExp(r'-\d{8}$'), '')
+      .replaceAllMapped(
+        RegExp(r'(?<=-)(\d+)-(\d+)(?=-|$)'),
+        (match) => '${match[1]}.${match[2]}',
+      );
+  final name = id
+      .split('-')
+      .where((word) => word.isNotEmpty)
+      .map((word) => word[0].toUpperCase() + word.substring(1))
+      .join(' ');
+  if (name.isEmpty) return modelId;
+  return name.replaceFirst(RegExp(r'^Gpt '), 'GPT-');
 }
 
 /// A model entry's display name, else a short name for [value].

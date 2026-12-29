@@ -21,6 +21,7 @@ import '../widgets/computer_picker.dart';
 import '../widgets/transfer_history_dialog.dart';
 import '../widgets/session_filter_dialog.dart';
 import '../widgets/session_backend_watermark.dart';
+import '../widgets/session_header_parts.dart' show shortModelName;
 import '../widgets/session_subagent_rows.dart';
 import '../widgets/session_compaction_notice.dart';
 import '../widgets/folder_browser_screen.dart';
@@ -4527,6 +4528,8 @@ class _SessionsTabState extends State<SessionsTab> {
         ? '${session.turnCount} turn${session.turnCount == 1 ? '' : 's'}'
         : '';
     final metaText = [
+      if (session.model case final model? when model.isNotEmpty)
+        shortModelName(model),
       if (turnCountText.isNotEmpty) turnCountText,
       statusText,
       if (displayCwd.isNotEmpty) displayCwd,

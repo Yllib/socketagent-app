@@ -892,6 +892,9 @@ class Session {
   /// The backend's own subagents at work in this chat, in start order.
   final List<SessionSubagent> subagents;
 
+  /// The model that answered last, or the picked one. Null when unknown.
+  final String? model;
+
   bool get isFleeting => lifetime == 'fleeting';
 
   Session({
@@ -921,6 +924,7 @@ class Session {
     this.expiresAt,
     this.additionalDirectories = const [],
     this.subagents = const [],
+    this.model,
   });
 
   factory Session.fromJson(
@@ -967,6 +971,7 @@ class Session {
         _ => const [],
       },
       subagents: SessionSubagent.listFromJson(json['subagents']),
+      model: json['model'] as String?,
     );
   }
 
@@ -999,6 +1004,7 @@ class Session {
       'agentSettings': {'additionalDirectories': additionalDirectories},
     if (subagents.isNotEmpty)
       'subagents': [for (final subagent in subagents) subagent.toJson()],
+    if (model != null) 'model': model,
   };
 
   Session copyWith({
@@ -1058,6 +1064,7 @@ class Session {
       additionalDirectories:
           additionalDirectories ?? this.additionalDirectories,
       subagents: subagents ?? this.subagents,
+      model: model,
     );
   }
 
@@ -1093,6 +1100,7 @@ class Session {
       expiresAt: expiresAt,
       additionalDirectories: additionalDirectories,
       subagents: subagents,
+      model: model,
     );
   }
 }
