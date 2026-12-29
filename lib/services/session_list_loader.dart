@@ -40,7 +40,9 @@ Future<List<Session>> _parseSessionRows(
               serverName: server?.name ?? '',
               serverColor: server?.colorValue,
             );
-        return cached ? session.copyWith(running: false) : session;
+        return cached
+            ? session.copyWith(running: false, subagents: const [])
+            : session;
       }(),
   ],
 );

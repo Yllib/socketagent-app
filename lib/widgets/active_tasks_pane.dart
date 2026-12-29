@@ -13,6 +13,7 @@ import 'dismiss_countdown.dart';
 import 'dismissible_panel_items.dart';
 import '../config/app_palette.dart';
 import 'second_ticker.dart';
+import 'session_header_parts.dart' show shortModelName;
 
 class ActiveTasksPane extends StatefulWidget {
   final Map<String, Map<String, dynamic>> backgroundTasks;
@@ -217,6 +218,7 @@ class _ActiveTasksPaneState extends State<ActiveTasksPane> {
           description: e.value['description'] as String? ?? 'Sub agent',
           prompt: e.value['prompt'] as String?,
           subagentType: e.value['subagentType'] as String?,
+          model: e.value['model'] as String?,
           status: status,
           scrollToolUseId: toolUseId,
           // Claude stops a subagent by its tool use id through stop_task.
@@ -579,6 +581,18 @@ class _ActiveTasksPaneState extends State<ActiveTasksPane> {
                       ),
                       const SizedBox(width: 5),
                     ],
+                    if (entry.model case final model?
+                        when model.isNotEmpty) ...[
+                      Text(
+                        shortModelName(model),
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: context.palette.text,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                    ],
                     // Description — tap to scroll to task in chat
                     Expanded(
                       child: GestureDetector(
@@ -890,6 +904,7 @@ class _TaskEntry {
   final String description;
   final String? prompt;
   final String? subagentType;
+  final String? model;
   final String status;
   final String scrollToolUseId;
   final bool stoppable;
@@ -904,6 +919,7 @@ class _TaskEntry {
     required this.description,
     this.prompt,
     this.subagentType,
+    this.model,
     required this.status,
     required this.scrollToolUseId,
     required this.stoppable,

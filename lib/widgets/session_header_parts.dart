@@ -157,6 +157,14 @@ Color effortColor(BuildContext context, String effort, {bool off = false}) {
 String shortModelName(String modelId) {
   var s = modelId.replaceFirst(RegExp(r'^claude-'), '');
   s = s.replaceFirst(RegExp(r'-\d{8}$'), '');
+  if (s.startsWith('gpt-')) {
+    final [version, ...words] = s.substring(4).split('-');
+    return [
+      'GPT-$version',
+      for (final word in words)
+        if (word.isNotEmpty) word[0].toUpperCase() + word.substring(1),
+    ].join(' ');
+  }
   final match = RegExp(r'^(\w+)-(\d+)-(\d+)').firstMatch(s);
   if (match != null) {
     final family = match.group(1)!;

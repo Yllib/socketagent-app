@@ -183,12 +183,16 @@ class NotificationTranscriptFocus {
     required this.serverId,
     this.entryId,
     this.sessionSeq,
+    this.toolUseId,
   });
 
   final String sessionId;
   final String? serverId;
   final String? entryId;
   final int? sessionSeq;
+
+  /// A tool card to show, such as the one a running subagent has.
+  final String? toolUseId;
 }
 
 String _stripTerminalControl(String value) {
@@ -2535,8 +2539,32 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   /// History entries before the oldest loaded one.
   int get olderHistoryCount => _historyOffset;
-  NotificationTranscriptFocus? get notificationTranscriptFocus {
-    final focus = _notificationTranscriptFocus;
+
+  /// Set before the chat opens, which may be in a tab or window with a state
+  /// of its own, so it is kept outside every chat's state.
+  NotificationTranscriptFocus? _toolCardFocus;
+
+  /// Makes the chat scroll to a tool card once it is open.
+  void focusToolCard(
+    String toolUseId, {
+    required String sessionId,
+    required String serverId,
+  }) {
+    _toolCardFocus = NotificationTranscriptFocus(
+      sessionId: sessionId,
+      serverId: serverId,
+      toolUseId: toolUseId,
+    );
+    notifyListeners();
+  }
+
+  NotificationTranscriptFocus? get notificationTranscriptFocus =>
+      _focusForOpenChat(_toolCardFocus) ??
+      _focusForOpenChat(_notificationTranscriptFocus);
+
+  NotificationTranscriptFocus? _focusForOpenChat(
+    NotificationTranscriptFocus? focus,
+  ) {
     if (focus == null || focus.sessionId != _activeSessionId) return null;
     final focusServerId = focus.serverId;
     if (focusServerId != null &&
@@ -4260,7 +4288,11 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       for (final config in _serverConfigs) {
         final sessions = _perServerSessions[config.id] ?? const <Session>[];
         payload[config.id] = sessions
-            .map((session) => session.copyWith(running: false).toJson())
+            .map(
+              (session) => session
+                  .copyWith(running: false, subagents: const [])
+                  .toJson(),
+            )
             .toList();
       }
       await _sessionListStore.save(payload);
@@ -12641,6 +12673,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
           'toolUseId': toolUseId,
           'source': source ?? existing?['source'],
           'isBackgrounded': false,
+          'model': ?t['model'],
           if (t['agentId'] != null) 'agentId': t['agentId'],
           if (t['agentId'] != null) 'taskId': t['agentId'],
           if (t['progressSummary'] != null)
@@ -12659,6 +12692,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
               'description': description,
               'prompt': t['prompt'] as String? ?? existing?['prompt'] ?? '',
               'subagent_type': subagentType,
+              'model': ?t['model'],
             });
           }
         }
@@ -15284,6 +15318,11 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
               card.toolInput?['_task_status'] = status;
               card.toolInput?['_is_backgrounded'] =
                   entry['isBackgrounded'] == true;
+              // The model that answered, which the call may only have named
+              // loosely ("fable") or not at all.
+              if (entry['toolInput'] case {'model': final String model}) {
+                card.toolInput?['model'] = model;
+              }
               if (description.isNotEmpty) {
                 card.toolInput?['description'] = description;
               }
@@ -19274,8 +19313,13 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void clearNotificationTranscriptFocus(NotificationTranscriptFocus focus) {
-    if (!identical(_notificationTranscriptFocus, focus)) return;
-    _notificationTranscriptFocus = null;
+    if (identical(_toolCardFocus, focus)) {
+      _toolCardFocus = null;
+    } else if (identical(_notificationTranscriptFocus, focus)) {
+      _notificationTranscriptFocus = null;
+    } else {
+      return;
+    }
     notifyListeners();
   }
 

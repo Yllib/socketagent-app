@@ -32,6 +32,28 @@ void main() {
     expect(key.currentState!.followLatest, isFalse);
   });
 
+  testWidgets('a nested subagent seeks to the card that holds it', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: _HistoryHarness(
+          initiallyLoadingHistory: false,
+          messageCount: 100,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final state = tester.state<_HistoryHarnessState>(
+      find.byType(_HistoryHarness),
+    );
+    expect(find.text('Agent'), findsNothing);
+    state.focusNestedSubagent(35);
+    await tester.pumpAndSettle();
+    expect(state.targetReached, isTrue);
+    expect(find.text('Agent').hitTestable(), findsOneWidget);
+  });
+
   testWidgets('find in chat seeks a message by id and tints its row', (
     WidgetTester tester,
   ) async {
@@ -1099,6 +1121,8 @@ class _HistoryHarnessState extends State<_HistoryHarness> {
   String? targetEntryId;
   int? targetSessionSeq;
   String? targetMessageId;
+  String? targetToolUseId;
+  List<ChatMessage> hiddenMessages = const [];
   String? highlightMessageId;
   bool targetReached = false;
   bool followLatest = true;
@@ -1147,6 +1171,26 @@ class _HistoryHarnessState extends State<_HistoryHarness> {
   void findMessage(int index) {
     setState(() {
       targetMessageId = highlightMessageId = 'message-$index';
+      targetReached = false;
+    });
+  }
+
+  /// Puts a subagent card at [index] whose own subagent is the target.
+  void focusNestedSubagent(int index) {
+    ChatMessage call(String id, String description) =>
+        ChatMessage.toolCall(
+            tool: 'Agent',
+            input: {'description': description},
+            toolUseId: id,
+          )
+          ..toolStreaming = false
+          ..toolOutput = 'done';
+    setState(() {
+      messages = [...messages]..[index] = call('outer', 'Outer helper');
+      hiddenMessages = [
+        call('inner', 'Inner helper')..parentToolUseId = 'outer',
+      ];
+      targetToolUseId = 'inner';
       targetReached = false;
     });
   }
@@ -1469,6 +1513,8 @@ class _HistoryHarnessState extends State<_HistoryHarness> {
                 targetEntryId: targetEntryId,
                 targetSessionSeq: targetSessionSeq,
                 targetMessageId: targetMessageId,
+                targetToolUseId: targetToolUseId,
+                allMessages: [...messages, ...hiddenMessages],
                 highlightMessageId: highlightMessageId,
                 onTranscriptTargetReached: () {
                   targetReached = true;
@@ -1477,6 +1523,7 @@ class _HistoryHarnessState extends State<_HistoryHarness> {
                       targetEntryId = null;
                       targetSessionSeq = null;
                       targetMessageId = null;
+                      targetToolUseId = null;
                     });
                   }
                 },

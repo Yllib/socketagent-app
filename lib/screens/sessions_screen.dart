@@ -21,6 +21,7 @@ import '../widgets/computer_picker.dart';
 import '../widgets/transfer_history_dialog.dart';
 import '../widgets/session_filter_dialog.dart';
 import '../widgets/session_backend_watermark.dart';
+import '../widgets/session_subagent_rows.dart';
 import '../widgets/session_compaction_notice.dart';
 import '../widgets/folder_browser_screen.dart';
 import 'archive_screen.dart';
@@ -597,6 +598,23 @@ class _SessionsTabState extends State<SessionsTab> {
         setState(() => _openingSessionKey = null);
       }
     }
+  }
+
+  /// Opens [session] at the card of a subagent working in it.
+  void _openSubagent(
+    BuildContext context,
+    Session session,
+    SessionSubagent subagent,
+  ) {
+    if (_openingSessionKey != null) return;
+    context.read<ChatProvider>().focusToolCard(
+      subagent.toolUseId,
+      sessionId: session.id,
+      serverId: session.serverId,
+    );
+    unawaited(
+      _openSession(context, sessionId: session.id, serverId: session.serverId),
+    );
   }
 
   String _openSessionKey({
@@ -4346,7 +4364,23 @@ class _SessionsTabState extends State<SessionsTab> {
       compact: depth > 0,
       delegated: depth > 0,
     );
-    if (node.children.isEmpty) return tile;
+    final subagents = node.session.subagents;
+    final row = subagents.isEmpty
+        ? tile
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              tile,
+              SessionSubagentRows(
+                subagents: subagents,
+                onOpen: _selectionMode
+                    ? null
+                    : (subagent) =>
+                          _openSubagent(context, node.session, subagent),
+              ),
+            ],
+          );
+    if (node.children.isEmpty) return row;
 
     // Groups start collapsed and show only working agents (with the agents
     // above them). Searching shows every match.
@@ -4356,7 +4390,10 @@ class _SessionsTabState extends State<SessionsTab> {
         _searchQuery.trim().isNotEmpty;
     final visibleChildren = expanded
         ? node.children
-        : filterSessionForest(node.children, (session) => session.running);
+        : filterSessionForest(
+            node.children,
+            (session) => session.running || session.subagents.isNotEmpty,
+          );
     final descendantCount = node.sessionCount - 1;
     final runningCount = node.sessions
         .skip(1)
@@ -4367,7 +4404,7 @@ class _SessionsTabState extends State<SessionsTab> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        tile,
+        row,
         InkWell(
           key: Key('delegated-group-$groupKey'),
           onTap: () {

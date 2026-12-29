@@ -81,6 +81,7 @@ class ChatView extends StatefulWidget {
 
   /// Scrolls to this message, like [targetEntryId], for find in chat.
   final String? targetMessageId;
+  final String? targetToolUseId;
 
   /// Tints the row showing this message: the current find match.
   final String? highlightMessageId;
@@ -156,6 +157,7 @@ class ChatView extends StatefulWidget {
     this.targetEntryId,
     this.targetSessionSeq,
     this.targetMessageId,
+    this.targetToolUseId,
     this.highlightMessageId,
     this.onTranscriptTargetReached,
     required this.todos,
@@ -353,6 +355,7 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
   bool get _hasTranscriptTarget =>
       (widget.targetEntryId?.isNotEmpty ?? false) ||
       (widget.targetMessageId?.isNotEmpty ?? false) ||
+      (widget.targetToolUseId?.isNotEmpty ?? false) ||
       (widget.targetSessionSeq != null && widget.targetSessionSeq! > 0);
 
   @override
@@ -647,6 +650,7 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
       '${widget.sessionStorageKey ?? ''}\u0001'
       '${widget.targetEntryId ?? ''}\u0001'
       '${widget.targetMessageId ?? ''}\u0001'
+      '${widget.targetToolUseId ?? ''}\u0001'
       '${widget.targetSessionSeq ?? ''}';
 
   bool _matchesTranscriptTarget(ChatMessage message) {
@@ -658,10 +662,29 @@ class ChatViewState extends State<ChatView> with WidgetsBindingObserver {
     if (entryId != null && entryId.isNotEmpty && message.entryId == entryId) {
       return true;
     }
+    final toolUseId = widget.targetToolUseId;
+    if (toolUseId != null &&
+        toolUseId.isNotEmpty &&
+        message.toolUseId == _topLevelToolCall(toolUseId)) {
+      return true;
+    }
     final sessionSeq = widget.targetSessionSeq;
     return sessionSeq != null &&
         sessionSeq > 0 &&
         message.sessionSeq == sessionSeq;
+  }
+
+  /// The card that shows [toolUseId]. A subagent started by a subagent is
+  /// drawn inside the outermost one's card.
+  String _topLevelToolCall(String toolUseId) {
+    var id = toolUseId;
+    final visited = <String>{};
+    while (visited.add(id)) {
+      final parent = _toolCallsById[id]?.parentToolUseId;
+      if (parent == null || parent.isEmpty) break;
+      id = parent;
+    }
+    return id;
   }
 
   void _scheduleTranscriptTargetSeek() {

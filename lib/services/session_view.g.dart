@@ -353,6 +353,18 @@ class SessionView implements ChatProvider {
   @override
   int get olderHistoryCount => _in(() => _provider.olderHistoryCount);
   @override
+  void focusToolCard(
+    String toolUseId, {
+    required String sessionId,
+    required String serverId,
+  }) => _in(
+    () => _provider.focusToolCard(
+      toolUseId,
+      sessionId: sessionId,
+      serverId: serverId,
+    ),
+  );
+  @override
   NotificationTranscriptFocus? get notificationTranscriptFocus =>
       _in(() => _provider.notificationTranscriptFocus);
   @override

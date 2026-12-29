@@ -1679,6 +1679,9 @@ class _ChatScreenState extends State<_ChatScreen> {
                                 ? notificationFocus?.sessionSeq
                                 : null,
                             targetMessageId: _findTargetId,
+                            targetToolUseId: _findTargetId == null
+                                ? notificationFocus?.toolUseId
+                                : null,
                             highlightMessageId: _findOpen
                                 ? _findMatches.elementAtOrNull(_findIndex)?.id
                                 : null,

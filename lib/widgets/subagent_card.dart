@@ -16,6 +16,7 @@ import 'markdown_blocks.dart';
 import 'message_timestamp.dart';
 import '../config/app_palette.dart';
 import 'second_ticker.dart';
+import 'session_header_parts.dart' show shortModelName;
 
 class SubAgentCard extends StatefulWidget {
   final ChatMessage message;
@@ -89,6 +90,11 @@ class _SubAgentCardState extends State<SubAgentCard> {
     if (input == null) return '';
     return input['subagent_type'] as String? ?? '';
   }
+
+  String get _model => switch (widget.message.toolInput?['model']) {
+    final String model when model.isNotEmpty => shortModelName(model),
+    _ => '',
+  };
 
   String get _prompt {
     final input = widget.message.toolInput;
@@ -198,103 +204,132 @@ class _SubAgentCardState extends State<SubAgentCard> {
             borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Icon(
-                    failed
-                        ? Icons.error_outline
-                        : stopped
-                        ? Icons.stop_circle_outlined
-                        : isDone
-                        ? Icons.check_circle
-                        : Icons.account_tree,
-                    size: 16,
-                    color: accentColor,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    statusLabel,
-                    style: GoogleFonts.jetBrainsMono(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: accentColor,
-                    ),
-                  ),
-                  if (_agentType.isNotEmpty) ...[
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 5,
-                        vertical: 1,
+                  Row(
+                    children: [
+                      Icon(
+                        failed
+                            ? Icons.error_outline
+                            : stopped
+                            ? Icons.stop_circle_outlined
+                            : isDone
+                            ? Icons.check_circle
+                            : Icons.account_tree,
+                        size: 16,
+                        color: accentColor,
                       ),
-                      decoration: BoxDecoration(
-                        color: context.palette.green.withAlpha(25),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        _agentType,
+                      const SizedBox(width: 8),
+                      Text(
+                        statusLabel,
                         style: GoogleFonts.jetBrainsMono(
-                          fontSize: 9,
+                          fontSize: 12,
                           fontWeight: FontWeight.bold,
-                          color: context.palette.green,
+                          color: accentColor,
                         ),
                       ),
-                    ),
-                  ],
-                  const SizedBox(width: 8),
-                  Expanded(
+                      Expanded(
+                        child: Row(
+                          children: [
+                            if (_agentType.isNotEmpty) ...[
+                              const SizedBox(width: 6),
+                              // Gives way first when the line is full.
+                              Flexible(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 1,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: context.palette.green.withAlpha(25),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    _agentType,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.jetBrainsMono(
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.bold,
+                                      color: context.palette.green,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                            if (_model.isNotEmpty) ...[
+                              const SizedBox(width: 8),
+                              Text(
+                                _model,
+                                style: GoogleFonts.jetBrainsMono(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                  color: context.palette.text,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(width: 8),
+                          ],
+                        ),
+                      ),
+                      if (widget.isRunning) ...[
+                        if ((widget.message.toolUseId ?? '')
+                            case final toolUseId
+                            when toolUseId.isNotEmpty &&
+                                ((widget.onBackground != null &&
+                                        !widget.message.isBackgrounded) ||
+                                    widget.onStopTask != null))
+                          RunningTaskMenu(
+                            onBackground: widget.message.isBackgrounded
+                                ? null
+                                : widget.onBackground,
+                            onStop: widget.onStopTask != null
+                                ? () => widget.onStopTask!(toolUseId)
+                                : null,
+                          ),
+                        if (widget.message.toolElapsedSeconds > 0)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: Text(
+                              '${widget.message.toolElapsedSeconds.toStringAsFixed(0)}s',
+                              style: GoogleFonts.jetBrainsMono(
+                                fontSize: 10,
+                                color: context.palette.textMuted,
+                              ),
+                            ),
+                          ),
+                        RunningIndicator(
+                          size: 14,
+                          strokeWidth: 2,
+                          color: context.palette.blue,
+                        ),
+                      ] else if (hasExpandableContent)
+                        Icon(
+                          _expanded ? Icons.expand_less : Icons.expand_more,
+                          size: 18,
+                          color: context.palette.textMuted,
+                        )
+                      else
+                        Icon(
+                          Icons.check,
+                          size: 16,
+                          color: context.palette.textMuted,
+                        ),
+                    ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 24, top: 3),
                     child: Text(
                       _description,
-                      style: GoogleFonts.jetBrainsMono(
-                        fontSize: 11,
-                        color: context.palette.textSecondary,
-                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.jetBrainsMono(
+                        fontSize: 11,
+                        color: context.palette.text,
+                      ),
                     ),
                   ),
-                  if (widget.isRunning) ...[
-                    if ((widget.message.toolUseId ?? '') case final toolUseId
-                        when toolUseId.isNotEmpty &&
-                            ((widget.onBackground != null &&
-                                    !widget.message.isBackgrounded) ||
-                                widget.onStopTask != null))
-                      RunningTaskMenu(
-                        onBackground: widget.message.isBackgrounded
-                            ? null
-                            : widget.onBackground,
-                        onStop: widget.onStopTask != null
-                            ? () => widget.onStopTask!(toolUseId)
-                            : null,
-                      ),
-                    if (widget.message.toolElapsedSeconds > 0)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: Text(
-                          '${widget.message.toolElapsedSeconds.toStringAsFixed(0)}s',
-                          style: GoogleFonts.jetBrainsMono(
-                            fontSize: 10,
-                            color: context.palette.textMuted,
-                          ),
-                        ),
-                      ),
-                    RunningIndicator(
-                      size: 14,
-                      strokeWidth: 2,
-                      color: context.palette.blue,
-                    ),
-                  ] else if (hasExpandableContent)
-                    Icon(
-                      _expanded ? Icons.expand_less : Icons.expand_more,
-                      size: 18,
-                      color: context.palette.textMuted,
-                    )
-                  else
-                    Icon(
-                      Icons.check,
-                      size: 16,
-                      color: context.palette.textMuted,
-                    ),
                 ],
               ),
             ),

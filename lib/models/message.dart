@@ -805,6 +805,46 @@ class SessionRunRecord {
   };
 }
 
+/// A subagent the backend runs inside a chat, as Claude's Agent tool does. It
+/// has no chat of its own, so the session list shows it under the one it is in.
+class SessionSubagent {
+  const SessionSubagent({
+    required this.toolUseId,
+    required this.description,
+    this.model,
+    this.parentToolUseId,
+  });
+
+  final String toolUseId;
+  final String description;
+  final String? model;
+
+  /// The subagent that started this one, or null when the chat's agent did.
+  final String? parentToolUseId;
+
+  static List<SessionSubagent> listFromJson(Object? json) => [
+    if (json is List)
+      for (final entry in json)
+        if (entry case {
+          'toolUseId': final String toolUseId,
+          'description': final String description,
+        })
+          SessionSubagent(
+            toolUseId: toolUseId,
+            description: description,
+            model: entry['model'] as String?,
+            parentToolUseId: entry['parentToolUseId'] as String?,
+          ),
+  ];
+
+  Map<String, dynamic> toJson() => {
+    'toolUseId': toolUseId,
+    'description': description,
+    'model': ?model,
+    'parentToolUseId': ?parentToolUseId,
+  };
+}
+
 class Session {
   final String id;
   final String title;
@@ -849,6 +889,9 @@ class Session {
   /// Claude only. Folders the agent may use besides [cwd].
   final List<String> additionalDirectories;
 
+  /// The backend's own subagents at work in this chat, in start order.
+  final List<SessionSubagent> subagents;
+
   bool get isFleeting => lifetime == 'fleeting';
 
   Session({
@@ -877,6 +920,7 @@ class Session {
     this.lifetime,
     this.expiresAt,
     this.additionalDirectories = const [],
+    this.subagents = const [],
   });
 
   factory Session.fromJson(
@@ -922,6 +966,7 @@ class Session {
           dirs.whereType<String>().toList(growable: false),
         _ => const [],
       },
+      subagents: SessionSubagent.listFromJson(json['subagents']),
     );
   }
 
@@ -952,6 +997,8 @@ class Session {
     if (expiresAt != null) 'expiresAt': expiresAt!.toIso8601String(),
     if (additionalDirectories.isNotEmpty)
       'agentSettings': {'additionalDirectories': additionalDirectories},
+    if (subagents.isNotEmpty)
+      'subagents': [for (final subagent in subagents) subagent.toJson()],
   };
 
   Session copyWith({
@@ -978,6 +1025,7 @@ class Session {
     String? scheduledTaskId,
     String? lifetime,
     List<String>? additionalDirectories,
+    List<SessionSubagent>? subagents,
   }) {
     return Session(
       id: id ?? this.id,
@@ -1009,6 +1057,7 @@ class Session {
       expiresAt: lifetime == 'permanent' ? null : expiresAt,
       additionalDirectories:
           additionalDirectories ?? this.additionalDirectories,
+      subagents: subagents ?? this.subagents,
     );
   }
 
@@ -1038,10 +1087,12 @@ class Session {
       freshThreadPending: freshThreadPending,
       delegatedBySessionId: delegatedBySessionId,
       delegationId: delegationId,
+      notifyUser: notifyUser,
       scheduledTaskId: scheduledTaskId,
       lifetime: lifetime,
       expiresAt: expiresAt,
       additionalDirectories: additionalDirectories,
+      subagents: subagents,
     );
   }
 }
