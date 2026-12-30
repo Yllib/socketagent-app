@@ -1,8 +1,18 @@
 # Call permission declarations
 
-Prepared December 30, 2026 for v1.1.19. Not submitted. Play Console offers both
-forms only after a bundle with these permissions is uploaded, so they go in with
-that upload. Check the Console's wording against these answers before saving.
+Sent to Google with v1.1.19 (code 320) on December 30, 2026. Play Console offers
+both forms only once a draft release holds a bundle with these permissions. The
+release page's errors link to them. Until both are saved, the publishing API
+refuses to commit the release with a 403.
+
+What the Console asked for:
+
+- Foreground service: a use case, answered "Background audio input", and the
+  video link. It had no fields for the texts below.
+- Full-screen intent: the app's core functionality, answered "Other". It had no
+  description field either.
+
+The texts below stay as the answer if a reviewer asks for more.
 
 ## What the permissions are for
 
@@ -16,8 +26,7 @@ voice assistant that passes the answer back to the agent.
 
 ## Foreground service: microphone
 
-**Use case:** background audio access. If the form offers a closer match for
-voice calls, choose that and keep the description.
+**Use case:** background audio input.
 
 **Description:** SocketAgent rings the user when an agent on their own computer
 needs a spoken answer. The microphone starts only after the user taps Answer and
@@ -62,8 +71,7 @@ call and the voice are live.
 6. They tap "Allow full-screen calls" and turn on Android's setting.
 7. The next call arrives with the screen off and fills the screen.
 
-Before submitting, publish it on the site next to the APK-install video under
-`socketagent/review/` and put the public URL here.
+Public copy: https://rubanoenterprises.com/socketagent/review/calls-demo-2026-12-30.mp4
 
 ## Official requirements
 
