@@ -9313,7 +9313,8 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Brings this device in line with the merged vault: pins, projects and
   /// boards first, then computers and the subscription. Local-only
-  /// computer fields (id, route, order) are kept.
+  /// computer fields (id, route, order) are kept, and so is the address of
+  /// a computer that routes automatically.
   Future<void> _applyAccountVault(AccountVault merged) async {
     _applyVaultLists(merged);
     final byKey = {for (final c in _serverConfigs) VaultComputer.keyFor(c): c};
@@ -9348,9 +9349,9 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
         }
         continue;
       }
-      if (computer.sameFieldsAs(VaultComputer.sharedFields(existing))) {
-        continue;
-      }
+      final own = VaultComputer.sharedFields(existing);
+      final fields = VaultComputer.withAddressOf(own, computer.fields);
+      if (mapEquals(fields, own)) continue;
       // The server on this machine, paired from its own files. Those files
       // stay the truth for it here; the vault's relay entry is for other
       // devices.
@@ -9364,7 +9365,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
           ...existing.toJson()
             ..remove('pairingSecret')
             ..remove('transport'),
-          ...computer.fields,
+          ...fields,
           'id': existing.id,
           'useRelay': existing.useRelay,
           'sortOrder': existing.sortOrder,

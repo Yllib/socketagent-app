@@ -314,6 +314,24 @@ class VaultComputer {
     };
   }
 
+  /// [fields] with the address [own] has, when both route automatically.
+  /// An automatic address is the one the device that saved it reaches the
+  /// computer at. A device on another network needs a different one, so no
+  /// device takes it from another, and it does not count as a change.
+  static Map<String, Object?> withAddressOf(
+    Map<String, Object?> own,
+    Map<String, Object?> fields,
+  ) {
+    final host = own['host'];
+    if (own['autoRoute'] != true ||
+        fields['autoRoute'] != true ||
+        host is! String ||
+        host.isEmpty) {
+      return fields;
+    }
+    return {...fields, 'host': host, 'port': own['port']};
+  }
+
   factory VaultComputer.fromConfig(ServerConfig config, {required int now}) =>
       VaultComputer(
         key: keyFor(config),

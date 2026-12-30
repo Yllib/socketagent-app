@@ -127,6 +127,9 @@ class ConnectionManager {
   final Map<String, DateTime> _relayRefused = {};
   // Auto-routed computers waiting on the relay, with the next direct check.
   final Map<String, Timer> _relayWatch = {};
+  // Auto-routed computers whose direct dial has not opened yet, with the
+  // check that looks for another route.
+  final Map<String, Timer> _directWatch = {};
   // LAN addresses where a dial went unanswered by the computer, by
   // computer, with when: see [_markIfSilent] for which dials count. Routing
   // leaves each out for [_silentHostSkip] or until the network changes, so
@@ -152,6 +155,11 @@ class ConnectionManager {
   /// checks direct again. Doubles on each check that finds nothing, up to a
   /// minute. Replaced in tests.
   Duration relayPatience = const Duration(seconds: 5);
+
+  /// How long a direct dial may take to open before the phone looks for
+  /// another route. The dial itself gives up only after 25 seconds. Replaced
+  /// in tests.
+  Duration directPatience = const Duration(seconds: 2);
   StreamSubscription<List<ConnectivityResult>>? _networkChanges;
   Set<ConnectivityResult>? _lastNetwork;
   // Auto-routed computers whose socket belongs to a network the phone left.
@@ -726,6 +734,10 @@ class ConnectionManager {
       timer.cancel();
     }
     _relayWatch.clear();
+    for (final timer in _directWatch.values) {
+      timer.cancel();
+    }
+    _directWatch.clear();
     disconnectAll();
   }
 
@@ -830,6 +842,7 @@ class ConnectionManager {
       _statusController.add(ServerStatusUpdate(serverId, status));
       if (status == ConnectionStatus.connected) {
         _relayWatch.remove(serverId)?.cancel();
+        _directWatch.remove(serverId)?.cancel();
         _unansweredDials.remove(serverId);
         _keepProvenHost(serverId, ws);
       } else if (status == ConnectionStatus.connecting &&
@@ -837,6 +850,9 @@ class ConnectionManager {
           _configs[serverId]?.autoRoute == true &&
           !_relayWatch.containsKey(serverId)) {
         _watchRelay(serverId, ws, relayPatience);
+      } else if (status == ConnectionStatus.connecting &&
+          ws.mode == ConnectionMode.direct) {
+        _watchDirect(serverId, ws);
       }
       // A dropped connection may mean the phone left or joined the
       // computer's network. Only when the socket plans to retry: an
@@ -879,8 +895,46 @@ class ConnectionManager {
     });
   }
 
+  /// Looks for another route when [ws]'s direct dial has not opened after
+  /// [directPatience]. An address on a network the phone is not on neither
+  /// opens nor fails, so nothing else would report it for 25 seconds. When
+  /// the search picks the same address again, the dial is made once more,
+  /// and after that the address is left out as silent.
+  void _watchDirect(String serverId, WebSocketService ws) {
+    _directWatch.remove(serverId)?.cancel();
+    final config = _configs[serverId];
+    if (suspended || config == null) return;
+    if (!config.autoRoute || !_canRelay(config)) return;
+    final dial = ws.dialledAt;
+    _directWatch[serverId] = Timer(directPatience, () async {
+      _directWatch.remove(serverId);
+      bool unopened() =>
+          _connections[serverId] == ws &&
+          ws.mode == ConnectionMode.direct &&
+          ws.status == ConnectionStatus.connecting &&
+          !ws.dialOpened &&
+          !suspended;
+      if (!unopened()) return;
+      if (ws.dialledAt == dial) {
+        await routeServer(serverId, force: true);
+        if (!unopened()) return;
+      }
+      if (ws.dialledAt == dial) {
+        _markIfSilent(serverId, ws);
+        if (_skippedHosts(serverId).contains(ws.dialledHost)) {
+          await _routeWithoutSilent(serverId);
+          return;
+        }
+        ws.connect(force: true);
+      }
+      // A dial made while still connecting reports no new status.
+      _watchDirect(serverId, ws);
+    });
+  }
+
   void _removeServer(String id) {
     _relayWatch.remove(id)?.cancel();
+    _directWatch.remove(id)?.cancel();
     _messageSubs[id]?.cancel();
     _messageSubs.remove(id);
     _statusSubs[id]?.cancel();
@@ -924,6 +978,10 @@ class ConnectionManager {
       timer.cancel();
     }
     _relayWatch.clear();
+    for (final timer in _directWatch.values) {
+      timer.cancel();
+    }
+    _directWatch.clear();
     for (final sub in _messageSubs.values) {
       sub.cancel();
     }

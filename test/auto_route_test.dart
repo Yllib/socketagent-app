@@ -431,6 +431,66 @@ void main() {
       expect(ws.mode, ConnectionMode.relay);
     });
 
+    /// Runs [body] where a dial to [deadHost] neither opens nor fails, like
+    /// one to an address on a network this phone is not on.
+    Future<void> withDeadHost(String deadHost, Future<void> Function() body) =>
+        IOOverrides.runZoned(
+          body,
+          socketStartConnect:
+              (host, port, {sourceAddress, sourcePort = 0}) async =>
+                  host == deadHost
+                  ? ConnectionTask.fromSocket(Completer<Socket>().future, () {})
+                  : await Zone.root.run(() => Socket.startConnect(host, port)),
+        );
+
+    test('a direct dial that hangs gives way to the relay', () async {
+      final net = await relayAndClosedPort();
+      await withDeadHost('192.168.1.20', () async {
+        manager
+          ..setSubscriberToken('subscriber')
+          ..directPatience = const Duration(milliseconds: 50)
+          ..relayPatience = const Duration(minutes: 1)
+          ..routeFinder = finderAnswering(null);
+        await manager.setServers([
+          autoConfig(
+            useRelay: false,
+          ).copyWith(relayUrl: 'ws://127.0.0.1:${net.relay.port}'),
+        ]);
+        // A plain dial, as the retry timer and a changed entry make. No
+        // route search runs with it.
+        manager.connectServer('computer');
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      });
+      expect(manager.getConnection('computer')!.mode, ConnectionMode.relay);
+      expect(net.onRelay, hasLength(1));
+    });
+
+    test('a dial that hangs at an address the search reaches is made once '
+        'more, then gives way to the relay', () async {
+      final net = await relayAndClosedPort();
+      await withDeadHost('192.168.1.20', () async {
+        manager
+          ..setSubscriberToken('subscriber')
+          ..directPatience = const Duration(milliseconds: 100)
+          ..relayPatience = const Duration(minutes: 1)
+          ..routeFinder = finderAnswering('192.168.1.20');
+        await manager.setServers([
+          autoConfig(
+            useRelay: false,
+          ).copyWith(relayUrl: 'ws://127.0.0.1:${net.relay.port}'),
+        ]);
+        manager.connectServer('computer');
+        final ws = manager.getConnection('computer')!;
+        final firstDial = ws.dialledAt;
+        await Future<void>.delayed(const Duration(milliseconds: 160));
+        expect(ws.mode, ConnectionMode.direct);
+        expect(ws.dialledAt, isNot(firstDial));
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        expect(ws.mode, ConnectionMode.relay);
+      });
+      expect(net.onRelay, hasLength(1));
+    });
+
     test(
       'a computer that is off goes to the relay and is not marked',
       () async {

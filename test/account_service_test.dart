@@ -506,6 +506,38 @@ void main() {
       );
     });
 
+    test('two devices that reach a computer at different addresses do not '
+        'overwrite each other', () async {
+      final cloud = FakeCloud();
+      final [phone, desktop] = await pinAccount(cloud, ['Pixel', 'Desktop']);
+      ServerConfig at(String host, {String name = 'Vm'}) =>
+          computer(name, pubkey: 'V').copyWith(host: host, autoRoute: true);
+      phone.computers.add(at('100.64.0.2'));
+      desktop.computers.add(at('192.168.1.20'));
+      // Each lists the computer it already had.
+      for (final device in [phone, desktop, phone]) {
+        cloud.now += 1000;
+        await device.sync();
+      }
+      final listed = phone.service.vault!.computers.single.fields['host'];
+
+      cloud.relayLog.clear();
+      for (final device in [desktop, phone, desktop]) {
+        cloud.now += 1000;
+        await device.sync();
+      }
+      expect(cloud.relayLog, everyElement(startsWith('GET ')));
+
+      // Any other change still goes up.
+      desktop.computers[0] = at('192.168.1.20', name: 'Dev Vm');
+      cloud.now += 1000;
+      await desktop.sync();
+      await phone.sync();
+      final shared = phone.service.vault!.computers.single;
+      expect(shared.fields['name'], 'Dev Vm');
+      expect(shared.fields['host'], listed);
+    });
+
     test('a computer removed on one device goes on the other, and comes '
         'back when added again', () async {
       final cloud = FakeCloud();

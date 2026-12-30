@@ -229,6 +229,52 @@ void main() {
     expect(same.pairingSecret, secret);
   });
 
+  test("a synced entry keeps this device's address and connection", () async {
+    capabilities = {'type': 'server_capabilities'};
+    await connect(onV2: true);
+    // The route search picked this address, so it is this device's own.
+    final mine = provider.serverConfigs.single.copyWith(
+      host: '127.0.0.2',
+      autoRoute: true,
+      relayUrl: 'wss://relay.example',
+    );
+    await provider.updateServer(mine);
+    final statuses = <ConnectionStatus>[];
+    final sub = provider.connMgr.statusStream.listen(
+      (update) => statuses.add(update.status),
+    );
+    addTearDown(sub.cancel);
+    Future<ServerConfig> apply(Map<String, Object?> changes, int at) async {
+      await provider.account.applyMerged!(
+        AccountVault(
+          computers: [
+            VaultComputer(
+              key: v2.publicKey,
+              updatedAt: at,
+              fields: {...VaultComputer.sharedFields(mine), ...changes},
+            ),
+          ],
+        ),
+      );
+      return provider.serverConfigs.single;
+    }
+
+    // A device on the computer's own network reaches it elsewhere.
+    final moved = await apply({'host': '192.168.1.20', 'port': 9000}, 2);
+    expect(moved.host, '127.0.0.2');
+    expect(moved.port, server.port);
+    expect(statuses, isNot(contains(ConnectionStatus.disconnected)));
+
+    // What is not about the route still arrives with it.
+    final renamed = await apply({'host': '192.168.1.20', 'name': 'New'}, 3);
+    expect(renamed.name, 'New');
+    expect(renamed.host, '127.0.0.2');
+
+    // An address the user fixed on another device is meant for all of them.
+    final fixed = await apply({'host': '127.0.0.3', 'autoRoute': false}, 4);
+    expect(fixed.host, '127.0.0.3');
+  });
+
   test('a vault entry changes the room and secret together or not', () async {
     await store(
       key: computer.publicKey,

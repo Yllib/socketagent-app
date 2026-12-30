@@ -454,6 +454,9 @@ class WebSocketService {
   DateTime? _dialledAt;
   DateTime? _lastFrameAt;
 
+  /// When the current dial began, which also tells one dial from the next.
+  DateTime? get dialledAt => _dialledAt;
+
   void _note(String event) =>
       onEvent?.call(_lane == TransportLane.bulk ? 'bulk: $event' : event);
 

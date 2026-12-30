@@ -2075,12 +2075,15 @@ class AccountService extends ChangeNotifier {
     for (final config in ordered) {
       final key = VaultComputer.keyFor(config);
       if (!present.add(key)) continue;
-      final fields = VaultComputer.uploadFields(
+      final upload = VaultComputer.uploadFields(
         config,
         hostname: AppPlatform.localHostname,
       );
-      if (fields == null) continue;
+      if (upload == null) continue;
       final existing = computers[key];
+      final fields = existing == null
+          ? upload
+          : VaultComputer.withAddressOf(existing.fields, upload);
       // An entry another device uploaded for this machine has the fields
       // that device uses. The loopback entry replaces it only with a new
       // pairing, or the two devices would overwrite each other every sync.
