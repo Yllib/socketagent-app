@@ -3120,6 +3120,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final resumed = state == AppLifecycleState.resumed;
     _appInForeground = resumed;
+    _connMgr.noteAll('app ${state.name}');
     if (state == AppLifecycleState.paused) {
       _suspendedAt ??= DateTime.now();
       _scheduleBackgroundDisconnect();
@@ -3227,6 +3228,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
       if (identical(_connMgr.getConnection(serverId), ws) &&
           ws.status == ConnectionStatus.connected) {
         debugPrint('[Connection] No answer after idle, reconnecting');
+        _connMgr.note(serverId, 'no answer after idle');
         ws.connect(force: true);
       }
     } finally {
@@ -4727,8 +4729,9 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
 
     // Request session list from this server (or all if no serverId)
     if (serverId != null) {
+      // The session list comes with this server's views, or is asked for in
+      // [_subscribeToViews] when the server has none.
       _connMgr.sendToServer(serverId, {'type': 'get_server_settings'});
-      _connMgr.sendToServer(serverId, {'type': 'list_sessions'});
       _connMgr.sendToServer(serverId, {'type': 'list_scheduled_tasks'});
     } else {
       requestServerSettings();
@@ -6642,7 +6645,10 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
           _handleProjectBoardKey(msg, serverId);
           break;
         case 'view_transition':
-          if (serverId != null) await _applyViewTransition(msg, serverId);
+          if (serverId != null) {
+            if (msg['start'] == 0) _connMgr.note(serverId, 'views received');
+            await _applyViewTransition(msg, serverId);
+          }
           break;
         case 'view_error':
           if (serverId != null) {
@@ -16372,6 +16378,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     final existing = _viewSyncs[serverId];
     if (version < 1) {
       _viewSyncs.remove(serverId);
+      _connMgr.sendToServer(serverId, {'type': 'list_sessions'});
       return;
     }
     final reuse = existing != null && existing.transcripts == (version >= 2);

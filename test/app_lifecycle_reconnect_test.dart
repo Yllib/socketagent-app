@@ -107,6 +107,44 @@ void main() {
       expect(provider.connMgr.anyConnected, isTrue);
     });
   });
+
+  for (final views in [true, false]) {
+    test(
+      'a connect asks for the session list '
+      '${views ? 'through its views only' : 'when the computer has no views'}',
+      () async {
+        final received = <Map<String, dynamic>>[];
+        await withConnectionCount(
+          capabilities: {
+            'connectionLog': {'version': 1},
+            if (views) 'views': {'version': 2},
+          },
+          received: received,
+          (provider, connections) async {
+            provider.didChangeAppLifecycleState(AppLifecycleState.inactive);
+            // The log goes out 3 seconds after an entry.
+            await Future<void>.delayed(const Duration(milliseconds: 3500));
+          },
+        );
+        int count(String type) =>
+            received.where((message) => message['type'] == type).length;
+        expect(count('list_sessions'), views ? 0 : 1);
+        expect(count('view_set') > 0, views);
+
+        final events = [
+          for (final message in received)
+            if (message['type'] == 'connection_log')
+              for (final entry in message['entries'] as List)
+                (entry as Map)['event'] as String,
+        ];
+        expect(events.first, 'log started');
+        expect(events, contains(startsWith('dial direct, was disconnected')));
+        expect(events, contains(startsWith('capabilities +')));
+        expect(events, contains('app inactive'));
+        expect(events.join('\n'), isNot(contains('127.0.0.1')));
+      },
+    );
+  }
 }
 
 void _leave(ChatProvider provider) {
@@ -119,6 +157,8 @@ Future<void> withConnectionCount(
   Future<void> Function(ChatProvider provider, int Function() connections)
   body, {
   bool answerStatus = true,
+  Map<String, dynamic>? capabilities,
+  List<Map<String, dynamic>>? received,
 }) async {
   final cache = await Directory.systemTemp.createTemp('lifecycle-test-');
   final local = await WindowsLocalServer().discover();
@@ -152,6 +192,21 @@ Future<void> withConnectionCount(
     final socket = await WebSocketTransformer.upgrade(request);
     sockets.add(socket);
     socket.add(jsonEncode({'type': 'key_exchange_ack'}));
+    void reply(Map<String, dynamic> message) {
+      final sealed = box.encrypt(
+        Uint8List.fromList(utf8.encode(jsonEncode(message))),
+      );
+      socket.add(
+        jsonEncode({
+          'n': base64Encode(sealed.nonce),
+          'c': base64Encode(sealed.cipherText),
+        }),
+      );
+    }
+
+    if (capabilities != null) {
+      reply({'type': 'server_capabilities', ...capabilities});
+    }
     socket.listen((raw) {
       if (!answerStatus || raw is! String) return;
       final envelope = jsonDecode(raw) as Map<String, dynamic>;
@@ -164,16 +219,9 @@ Future<void> withConnectionCount(
           ),
         ),
       );
-      if (message is! Map || message['type'] != 'get_status_sync') return;
-      final reply = box.encrypt(
-        Uint8List.fromList(utf8.encode(jsonEncode({'type': 'status_sync'}))),
-      );
-      socket.add(
-        jsonEncode({
-          'n': base64Encode(reply.nonce),
-          'c': base64Encode(reply.cipherText),
-        }),
-      );
+      if (message is! Map<String, dynamic>) return;
+      received?.add(message);
+      if (message['type'] == 'get_status_sync') reply({'type': 'status_sync'});
     });
     if (!firstConnection.isCompleted) firstConnection.complete();
   });

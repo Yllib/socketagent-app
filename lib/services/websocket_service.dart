@@ -117,6 +117,7 @@ class WebSocketService {
         v2Available: v2Available,
         hs2Wait: hs2Wait,
       );
+      bulk.onEvent = (event) => onEvent?.call(event);
       _bulkLane = bulk;
       _bulkMessageSubscription = bulk.messages.listen((message) {
         if (message['type'] == 'server_capabilities') return;
@@ -447,6 +448,23 @@ class WebSocketService {
     _bulkLane?.setMode(mode);
   }
 
+  /// Told what this socket does, and what its bulk lane does, for the
+  /// computer's connection log.
+  void Function(String event)? onEvent;
+  DateTime? _dialledAt;
+  DateTime? _lastFrameAt;
+
+  void _note(String event) =>
+      onEvent?.call(_lane == TransportLane.bulk ? 'bulk: $event' : event);
+
+  /// Time since the current dial began, for [_note].
+  String get _sinceDial {
+    final at = _dialledAt;
+    return at == null
+        ? ''
+        : ' +${DateTime.now().difference(at).inMilliseconds}ms';
+  }
+
   void connect({bool force = false}) {
     // App startup and shell initialization can both request a connection.
     // Replacing a healthy channel here creates a late resume/history snapshot
@@ -467,6 +485,13 @@ class WebSocketService {
       _setStatus(ConnectionStatus.error);
       return;
     }
+    final lastFrame = _lastFrameAt;
+    _note(
+      'dial ${_mode.name}${force ? ' forced' : ''}, was ${_status.name}'
+      '${lastFrame == null ? '' : ', last frame ${DateTime.now().difference(lastFrame).inMilliseconds}ms ago'}',
+    );
+    _dialledAt = DateTime.now();
+    _lastFrameAt = null;
     _setStatus(ConnectionStatus.connecting);
     _reconnectTimer?.cancel();
     // A forced reconnect must finish closing the previous socket before the
@@ -620,8 +645,9 @@ class WebSocketService {
           .asyncMap((data) => _onFrame(data, gen))
           .listen(
             (_) {},
-            onError: (error) {
+            onError: (Object error) {
               if (gen != _connectionGeneration) return;
+              _note('failed: ${error.runtimeType}$_sinceDial');
               _abandonHandshake();
               if (_socketLocalRequest && _upgradeRefused) {
                 // This machine's server is from before transport v2.
@@ -634,6 +660,7 @@ class WebSocketService {
             },
             onDone: () {
               if (gen != _connectionGeneration) return;
+              _note('closed, code ${_channel?.closeCode}$_sinceDial');
               _abandonHandshake();
               _encryptionReady = false;
               _serverCapabilitiesReceived = false;
@@ -713,7 +740,10 @@ class WebSocketService {
           // dart:io closes the socket when a ping goes this long without a
           // pong. On a slow link the pong can wait behind queued data.
           socket.pingInterval = const Duration(seconds: 30);
-          if (gen == _connectionGeneration) _rawSocket = socket;
+          if (gen == _connectionGeneration) {
+            _rawSocket = socket;
+            _note('socket open$_sinceDial');
+          }
           return socket;
         },
         onError: (Object error, StackTrace stack) {
@@ -866,6 +896,7 @@ class WebSocketService {
   /// handshakes mean it no longer knows the stored secret, and an app that
   /// may ask it for a pairing asks on the next dial.
   void _onHs2Timeout() {
+    _note('no handshake answer$_sinceDial');
     _handshake = null;
     if (_mode == ConnectionMode.relay) {
       if (++_silentRelayHandshakes >= 2) {
@@ -958,6 +989,7 @@ class WebSocketService {
   /// closes the socket after. Frames must be awaited in order.
   Future<void> _onFrame(Object? data, int gen) async {
     if (gen != _connectionGeneration) return;
+    _lastFrameAt = DateTime.now();
     if (!_socketKeyed) return _onUnkeyedFrame(data, gen);
     final channel = _peerChannel;
     if (_socketV2 && channel == null) return _onFrameBeforeChannel(data);
@@ -1283,6 +1315,8 @@ class WebSocketService {
 
   void _applyServerCapabilities(Map<String, dynamic> msg) {
     _serverCapabilitiesReceived = true;
+    _serverTakesConnectionLog = msg['connectionLog'] is Map;
+    _note('capabilities$_sinceDial');
     _serverSupportsBinary = msg['binaryEnvelope'] == true;
     _serverSupportsUploadAcks =
         ((msg['uploadAckVersion'] as num?)?.toInt() ?? 0) >= uploadAckVersion;
@@ -1540,6 +1574,9 @@ class WebSocketService {
     if (_status == status) return;
     if (status == ConnectionStatus.connected) connectedAt = DateTime.now();
     _status = status;
+    if (status != ConnectionStatus.connecting) {
+      _note('${status.name}$_sinceDial');
+    }
     _statusController.add(status);
   }
 
@@ -1549,6 +1586,13 @@ class WebSocketService {
     if (_cryptoService != null) return _encryptionReady;
     return true;
   }
+
+  /// Whether this connection is up and its computer takes `connection_log`.
+  bool get takesConnectionLog =>
+      _serverTakesConnectionLog &&
+      _serverCapabilitiesReceived &&
+      _canSendApplicationMessages;
+  bool _serverTakesConnectionLog = false;
 
   bool get bulkLaneReady =>
       _bulkLane?._canSendApplicationMessages == true &&

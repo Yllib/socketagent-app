@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import '../models/server_config.dart';
 import 'local_route.dart';
 import 'websocket_service.dart';
+import 'connection_log.dart';
 import 'crypto_service.dart';
 import 'device_auth.dart';
 import 'transport_v2.dart';
@@ -93,6 +94,7 @@ class ConnectionManager {
   final Map<String, WebSocketService> _connections = {};
   final Map<String, ServerConfig> _configs = {};
   final Map<String, CryptoService> _cryptoServices = {};
+  final Map<String, ConnectionLog> _logs = {};
   final Map<String, StreamSubscription> _messageSubs = {};
   final Map<String, StreamSubscription> _statusSubs = {};
   final Map<String, StreamSubscription> _deviceAuthSubs = {};
@@ -269,6 +271,12 @@ class ConnectionManager {
       if (!_connections.containsKey(config.id)) {
         final ws = WebSocketService();
         _connections[config.id] = ws;
+        final log = _logs[config.id] = ConnectionLog(
+          ready: () => ws.takesConnectionLog,
+          send: (entries) =>
+              ws.send({'type': 'connection_log', 'entries': entries}),
+        );
+        ws.onEvent = log.add;
         _subscribeToServer(config.id, ws);
       }
 
@@ -409,6 +417,16 @@ class ConnectionManager {
     }
   }
 
+  /// Adds [event] to [serverId]'s connection log.
+  void note(String serverId, String event) => _logs[serverId]?.add(event);
+
+  /// Adds [event] to every computer's connection log.
+  void noteAll(String event) {
+    for (final log in _logs.values) {
+      log.add(event);
+    }
+  }
+
   /// Replaces [serverId]'s socket with a new one. For a socket that looks
   /// connected but has stopped answering, or one left on an old network.
   /// [since] is when the reason to reconnect began; a socket that connected
@@ -418,6 +436,7 @@ class ConnectionManager {
     final ws = _connections[serverId];
     if (config == null || ws == null) return;
     final staleSince = since ?? DateTime.now();
+    note(serverId, 'reconnect asked${since == null ? '' : ', network change'}');
     if (config.autoRoute) {
       _staleSince[serverId] = staleSince;
       unawaited(routeServer(serverId, force: true));
@@ -526,6 +545,12 @@ class ConnectionManager {
             : latest.host);
     final moved =
         next.useRelay != latest.useRelay || (!next.useRelay && host != dialled);
+    note(
+      config.id,
+      'route ${mode.name}${moved ? ', switching' : ''}, direct '
+      '${directHost == null ? 'not found' : 'found'} '
+      '+${DateTime.now().difference(started).inMilliseconds}ms',
+    );
     if (next.useRelay || host == latest.host) {
       _unprovenHost.remove(config.id);
     } else {
@@ -868,6 +893,7 @@ class ConnectionManager {
     _pairingChangeSubs.remove(id);
     _connections[id]?.dispose();
     _connections.remove(id);
+    _logs.remove(id)?.dispose();
     _configs.remove(id);
     _cryptoServices.remove(id);
     _lastRouted.remove(id);
@@ -891,6 +917,9 @@ class ConnectionManager {
 
   void dispose() {
     _networkChanges?.cancel();
+    for (final log in _logs.values) {
+      log.dispose();
+    }
     for (final timer in _relayWatch.values) {
       timer.cancel();
     }
