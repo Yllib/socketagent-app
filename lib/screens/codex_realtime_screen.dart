@@ -142,6 +142,7 @@ class RealtimeCallView extends StatefulWidget {
     required this.title,
     required this.onEnd,
     required this.endedActions,
+    this.endedOffer,
     this.working = false,
     this.pending = false,
     this.failure,
@@ -165,6 +166,9 @@ class RealtimeCallView extends StatefulWidget {
 
   /// Buttons once the call is over.
   final List<Widget> endedActions;
+
+  /// Shown above [endedActions].
+  final Widget? endedOffer;
 
   @override
   State<RealtimeCallView> createState() => _RealtimeCallViewState();
@@ -363,9 +367,15 @@ class _RealtimeCallViewState extends State<RealtimeCallView> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
               child: over
-                  ? Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: widget.endedActions,
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ?widget.endedOffer,
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: widget.endedActions,
+                        ),
+                      ],
                     )
                   : Column(
                       mainAxisSize: MainAxisSize.min,

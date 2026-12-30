@@ -15,6 +15,7 @@ import '../../services/update_service.dart';
 import '../../services/websocket_service.dart';
 import '../../util/format.dart';
 import '../../widgets/adaptive_action_sheet.dart';
+import '../../widgets/full_screen_calls.dart';
 import '../../widgets/transcript_cache_setting.dart';
 import '../connect_computer_screen.dart';
 import '../../platform/web_install.dart';
@@ -433,9 +434,19 @@ class _SettingsV2ScreenState extends State<SettingsV2Screen> {
                           ),
                         ),
                       ),
-                      if (AppPlatform.isAndroid)
-                        _NotificationSummaryTile()
-                      else
+                      if (AppPlatform.isAndroid) ...[
+                        _NotificationSummaryTile(),
+                        FullScreenCallsOffer(
+                          builder: (context, open) => _NavTile(
+                            icon: Icons.phone_in_talk_outlined,
+                            title: 'Full-screen calls',
+                            subtitle:
+                                'Off. A call on a locked phone shows as a notification',
+                            trailing: Icons.settings_outlined,
+                            onTap: open,
+                          ),
+                        ),
+                      ] else
                         _DetailRow(
                           icon: Icons.notifications_outlined,
                           // iOS has no push yet, so the same applies there.

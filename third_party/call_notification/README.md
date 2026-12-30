@@ -11,3 +11,7 @@ phone from a background isolate, where no activity runs. Taps use the intents of
 Android drops a pop-up for good once the notification drawer opens. While the
 call rings and the phone is in use, the plugin posts the notification again
 every two seconds, which brings the pop-up back when the drawer closes.
+
+From Android 14 the user decides whether an app may take over a locked screen,
+and Google Play installs start with that off. `canFillScreen` reads the setting
+and `openFillScreenSettings` opens it.

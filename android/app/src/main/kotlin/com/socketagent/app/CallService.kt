@@ -12,8 +12,7 @@ import android.util.Log
 
 /// Keeps the microphone during an agent call while the screen is off or
 /// another app is in front. Android silences a background app's microphone
-/// unless a foreground service of this type is running. Only the direct build
-/// declares it, because Google Play reviews the permission separately.
+/// unless a foreground service of this type is running.
 class CallService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -55,7 +54,6 @@ class CallService : Service() {
         private const val CHANNEL = "active_work_v2"
 
         fun start(context: Context, agent: String) {
-            if (BuildConfig.DISTRIBUTION != "direct") return
             val intent = Intent(context, CallService::class.java).putExtra(AGENT, agent)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

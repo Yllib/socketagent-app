@@ -4,7 +4,9 @@ import 'package:flutter/services.dart';
 class CallNotification {
   const CallNotification();
 
-  static const _channel = MethodChannel('com.socketagent.app/call_notification');
+  static const _channel = MethodChannel(
+    'com.socketagent.app/call_notification',
+  );
 
   /// Rings on [channelId], which must exist. False when Android won't show it,
   /// for example because notifications are off.
@@ -36,6 +38,16 @@ class CallNotification {
         'keepPopup': keepPopup,
       }) ??
       false;
+
+  /// Whether a call can take over a locked or dark screen. From Android 14 the
+  /// user can turn this off, and Google Play installs start with it off. The
+  /// call then shows as a notification.
+  Future<bool> canFillScreen() async =>
+      await _channel.invokeMethod<bool>('canFillScreen') ?? true;
+
+  /// Opens the Android setting behind [canFillScreen]. Android 14 and later.
+  Future<void> openFillScreenSettings() =>
+      _channel.invokeMethod('openFillScreenSettings');
 
   /// Removes the notification and stops bringing it back.
   Future<void> stop(int id) => _channel.invokeMethod('stop', {'id': id});

@@ -8,11 +8,13 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.media.RingtoneManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
 import androidx.annotation.NonNull;
@@ -56,6 +58,21 @@ public class CallNotificationPlugin implements FlutterPlugin, MethodChannel.Meth
     if (call.method.equals("stop")) {
       stopRepeating();
       NotificationManagerCompat.from(context).cancel(call.<Integer>argument("id"));
+      result.success(null);
+      return;
+    }
+    if (call.method.equals("canFillScreen")) {
+      result.success(
+          Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+              || context.getSystemService(NotificationManager.class).canUseFullScreenIntent());
+      return;
+    }
+    if (call.method.equals("openFillScreenSettings")) {
+      context.startActivity(
+          new Intent(
+                  Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                  Uri.fromParts("package", context.getPackageName(), null))
+              .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
       result.success(null);
       return;
     }

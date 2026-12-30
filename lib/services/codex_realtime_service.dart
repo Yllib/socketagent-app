@@ -64,6 +64,7 @@ class CodexRealtimeService extends ChangeNotifier {
   Timer? _levelTimer;
   bool _readingLevels = false;
   bool _startSent = false;
+  bool _microphoneOpen = false;
   bool _itemTranscripts = false;
   DateTime? _liveSince;
   bool _muted = false;
@@ -86,6 +87,10 @@ class CodexRealtimeService extends ChangeNotifier {
   bool get isLive =>
       _phase == CodexRealtimePhase.connecting ||
       _phase == CodexRealtimePhase.live;
+
+  /// The call records. It starts after [isLive], since the user may first have
+  /// to allow the microphone.
+  bool get microphoneOpen => isLive && _microphoneOpen;
 
   /// When the other side came on the line. Null until then.
   DateTime? get liveSince => _liveSince;
@@ -143,6 +148,7 @@ class CodexRealtimeService extends ChangeNotifier {
     _liveSince = null;
     _phase = CodexRealtimePhase.connecting;
     _startSent = false;
+    _microphoneOpen = false;
     notifyListeners();
     final requestId = _nextRequestId();
     _requestId = requestId;
@@ -157,6 +163,8 @@ class CodexRealtimeService extends ChangeNotifier {
       return;
     }
     if (_requestId != requestId) return;
+    _microphoneOpen = true;
+    notifyListeners();
     final sent = _send({
       if (agentCall != null) ...{
         'type': 'agent_call_answer',

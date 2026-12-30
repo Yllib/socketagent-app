@@ -20,6 +20,12 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+    <!-- Agent calls: ring over the lock screen, and keep the microphone while
+         the screen is off. Google Play needs a declaration for each, see
+         play-store/call-permissions-declaration.md. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
 
     <application
         android:label="SocketAgent"
@@ -92,6 +98,11 @@
                 <data android:scheme="socketagent" android:host="auth" android:path="/return"/>
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".CallService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- VoiceInteractionService: makes the app appear in
              Settings > Apps > Default apps > Digital assistant app

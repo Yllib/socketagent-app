@@ -209,7 +209,9 @@ class AgentCallController extends ChangeNotifier {
   bool _holdingMicrophone = false;
   void _onRealtime() {
     final call = _active;
-    final hold = call != null && realtime.agentCall == call && realtime.isLive;
+    // Android refuses the hold before the user has allowed the microphone.
+    final hold =
+        call != null && realtime.agentCall == call && realtime.microphoneOpen;
     if (hold == _holdingMicrophone) return;
     _holdingMicrophone = hold;
     unawaited(

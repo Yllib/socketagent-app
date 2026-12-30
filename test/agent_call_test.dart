@@ -5,6 +5,7 @@ import 'package:app/models/agent_call.dart';
 import 'package:app/models/notification_navigation.dart';
 import 'package:app/screens/codex_realtime_screen.dart';
 import 'package:app/services/agent_call_controller.dart';
+import 'package:app/services/call_window.dart';
 import 'package:app/services/chat_provider.dart';
 import 'package:app/services/codex_realtime_call.dart';
 import 'package:app/services/codex_realtime_service.dart';
@@ -12,6 +13,7 @@ import 'package:app/services/notification_service.dart';
 import 'package:app/services/push_notification_service.dart';
 import 'package:app/widgets/agent_call_overlay.dart';
 import 'package:app/widgets/call_startup.dart';
+import 'package:app/widgets/full_screen_calls.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -21,7 +23,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+class _FakeWindow extends CallWindow {
+  final log = <String>[];
+  @override
+  Future<void> holdMicrophone(String agent) async => log.add('hold $agent');
+  @override
+  Future<void> releaseMicrophone() async => log.add('release');
+}
+
 class _FakeCall implements RealtimeCall {
+  _FakeCall([this.allowed]);
+
+  /// Waits here for the user to allow the microphone.
+  final Future<String>? allowed;
   int offers = 0;
   @override
   final ValueNotifier<RealtimeCallState> state = ValueNotifier(
@@ -30,7 +44,7 @@ class _FakeCall implements RealtimeCall {
   @override
   Future<String> createOffer() async {
     offers++;
-    return 'offer';
+    return await allowed ?? 'offer';
   }
 
   @override
@@ -476,6 +490,70 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await service.stop();
     service.dispose();
+  });
+
+  testWidgets('full-screen calls are offered only while Android has them off', (
+    tester,
+  ) async {
+    const channel = MethodChannel('com.socketagent.app/call_notification');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var allowed = false;
+    var opened = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'openFillScreenSettings') {
+        opened++;
+        return null;
+      }
+      return allowed;
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FullScreenCallsOffer(
+          builder: (context, open) =>
+              TextButton(onPressed: open, child: const Text('Allow')),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Allow'));
+    expect(opened, 1);
+
+    // Back from the setting with it on.
+    allowed = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(find.text('Allow'), findsNothing);
+    messenger.setMockMethodCallHandler(channel, null);
+  });
+
+  test('the microphone is held once it is open, until the call ends', () async {
+    final allowed = Completer<String>();
+    final window = _FakeWindow();
+    final realtime = CodexRealtimeService(
+      send: (_) => true,
+      sendTo: (_, _) => true,
+      callFactory: () => _FakeCall(allowed.future),
+    );
+    final calls = AgentCallController(
+      realtime: realtime,
+      connect: (_) async => true,
+      send: (_, _) => true,
+      ring: (_, {required popup}) async => popup,
+      stopRinging: (_) {},
+      window: window,
+    );
+    final answered = calls.answer(_call());
+    await pumpEventQueue();
+    expect(realtime.isLive, isTrue);
+    expect(window.log, isEmpty, reason: 'Android still asks for permission');
+    allowed.complete('offer');
+    await answered;
+    expect(window.log, ['hold Release helper']);
+    await calls.close();
+    expect(window.log, ['hold Release helper', 'release']);
+    calls.dispose();
+    realtime.dispose();
   });
 
   testWidgets('a call being connected hides the one before it', (tester) async {

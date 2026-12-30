@@ -4,16 +4,4 @@
     <uses-permission
         android:name="com.android.vending.BILLING"
         tools:node="remove" />
-    <!-- Agent calls: ring over the lock screen, and keep the microphone while
-         the screen is off. Google Play asks for a declaration for each. -->
-    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-
-    <application>
-        <service
-            android:name=".CallService"
-            android:exported="false"
-            android:foregroundServiceType="microphone" />
-    </application>
 </manifest>

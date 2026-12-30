@@ -10,6 +10,7 @@ import '../services/agent_call_controller.dart';
 import '../services/call_window.dart';
 import '../services/chat_provider.dart';
 import 'call_button.dart';
+import 'full_screen_calls.dart';
 
 /// Shows an agent's call above the whole app.
 ///
@@ -306,6 +307,23 @@ class _ActiveCall extends StatelessWidget {
           child: const Text('Close'),
         ),
       ],
+      endedOffer: FullScreenCallsOffer(
+        builder: (context, open) => Column(
+          children: [
+            Text(
+              'Android shows calls as a notification when the phone is locked.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+            TextButton(
+              onPressed: open,
+              child: const Text('Allow full-screen calls'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
