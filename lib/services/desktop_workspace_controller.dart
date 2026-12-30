@@ -82,6 +82,12 @@ class DesktopTabs extends ChangeNotifier {
   /// in a tab of its own cannot see it otherwise.
   DesktopTab? openChatSession;
 
+  /// Whether a session opened from the list gets a tab of its own instead
+  /// of taking the open chat's. A new chat in a tab counts as open before it
+  /// has a session, since a message may be half written in it.
+  bool keepsOpenChat({required bool hasSession, required bool isNewChat}) =>
+      hasSession || (isNewChat && hasOpenChat);
+
   /// Shows [session] where it already lives: the open chat's tab when the
   /// open chat has it, otherwise a tab of its own.
   void show(DesktopTab session) =>

@@ -494,7 +494,10 @@ class _SessionsTabState extends State<SessionsTab> {
     if (sessionId != null &&
         !sdkSession &&
         AppPlatform.isWindows &&
-        (provider.activeSessionId ?? '').isNotEmpty) {
+        context.read<DesktopWorkspaceController>().tabs.keepsOpenChat(
+          hasSession: (provider.activeSessionId ?? '').isNotEmpty,
+          isNewChat: provider.isPendingNewSession,
+        )) {
       final session = provider.sessions
           .where(
             (s) =>

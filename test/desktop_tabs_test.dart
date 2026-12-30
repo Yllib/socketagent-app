@@ -32,6 +32,18 @@ void main() {
     expect(tabs.selectedTab, c);
   });
 
+  test('another session leaves a new chat its tab', () {
+    final tabs = DesktopTabs();
+    bool keeps({bool hasSession = false, bool isNewChat = false}) =>
+        tabs.keepsOpenChat(hasSession: hasSession, isNewChat: isNewChat);
+    // The new chat left behind when the last tab closes has no tab.
+    expect(keeps(isNewChat: true), isFalse);
+    tabs.openOpenChat();
+    expect(keeps(isNewChat: true), isTrue);
+    expect(keeps(hasSession: true), isTrue);
+    expect(keeps(), isFalse);
+  });
+
   test('opening a tab that is already open selects it', () {
     final tabs = DesktopTabs()
       ..open(a)

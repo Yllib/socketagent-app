@@ -1372,6 +1372,16 @@ class _ChatScreenState extends State<_ChatScreen> {
               TextPosition(offset: draft.length),
             );
           }
+        } else if (currentSessionId == null && _textController.text.isEmpty) {
+          // A new chat takes back text left unsent in the last one. Every
+          // edit is saved as it is made, so an emptied field has no draft.
+          final draft = provider.getDraft();
+          if (draft.isNotEmpty) {
+            _textController.value = TextEditingValue(
+              text: draft,
+              selection: TextSelection.collapsed(offset: draft.length),
+            );
+          }
         }
         final permMode = provider.permissionMode ?? 'bypassPermissions';
         final displayPermMode = displayPermissionMode(

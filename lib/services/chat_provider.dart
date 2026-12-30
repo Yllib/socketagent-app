@@ -1039,6 +1039,10 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   Object? _viewingOwner;
   bool _chatScreenVisible = false;
   bool _appInForeground = true;
+
+  /// What a new chat's drafts are filed under until it has a session ID.
+  static const _newChatDraft = '';
+
   // Per-session input drafts (sessionId → unsent text)
   final Map<String, String> _sessionDrafts = {};
   final _draftStore = BackgroundJsonStore('session-drafts-v1');
@@ -2096,21 +2100,30 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Save a draft for the current session (persists to disk).
   void saveDraft(String text, [String? sessionId]) {
-    final id = sessionId ?? _activeSessionId;
-    if (id != null) {
-      if ((_sessionDrafts[id] ?? '') == text) return;
-      if (text.isEmpty) {
-        _sessionDrafts.remove(id);
-      } else {
-        _sessionDrafts[id] = text;
-      }
+    final id = sessionId ?? _activeSessionId ?? _newChatDraft;
+    if ((_sessionDrafts[id] ?? '') == text) return;
+    if (text.isEmpty) {
+      _sessionDrafts.remove(id);
+    } else {
+      _sessionDrafts[id] = text;
+    }
+    _persistDrafts();
+  }
+
+  /// The new chat got its ID: what is in its composer goes with it.
+  void _moveNewChatDrafts(String sessionId) {
+    if (moveSessionMapEntry(_sessionDrafts, _newChatDraft, sessionId)) {
       _persistDrafts();
+    }
+    moveSessionMapEntry(_sessionSecretDrafts, _newChatDraft, sessionId);
+    if (moveSessionMapEntry(_sessionFileDrafts, _newChatDraft, sessionId)) {
+      _saveFileDrafts();
     }
   }
 
   /// Get the saved draft for a session (or current session).
   String getDraft([String? sessionId]) {
-    return _sessionDrafts[sessionId ?? _activeSessionId ?? ''] ?? '';
+    return _sessionDrafts[sessionId ?? _activeSessionId ?? _newChatDraft] ?? '';
   }
 
   void _persistDrafts() {
@@ -2126,8 +2139,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// Records the open session's composer files and secrets. Call after each
   /// change.
   void _composerAttachmentsChanged() {
-    final id = _activeSessionId;
-    if (id == null) return;
+    final id = _activeSessionId ?? _newChatDraft;
     if (_pendingSecretAttachments.isEmpty) {
       _sessionSecretDrafts.remove(id);
     } else {
@@ -2157,7 +2169,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// Puts the open session's saved files and secrets back in the composer,
   /// skipping files that no longer exist.
   void _restoreComposerAttachments() {
-    final id = _activeSessionId ?? '';
+    final id = _activeSessionId ?? _newChatDraft;
     final files = _sessionFileDrafts[id];
     if (files != null && _pendingFileAttachments.isEmpty) {
       _pendingFileAttachments.addAll(files.where((file) => file.exists));
@@ -2194,6 +2206,8 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
           _sessionDrafts.putIfAbsent(entry.key, () => entry.value as String);
         }
       }
+      // The composer may already be up without its saved text.
+      notifyListeners();
     } catch (error) {
       debugPrint('[Drafts] Failed to load drafts: $error');
     }
@@ -14546,6 +14560,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
         // Claude re-announces an open session on later turns, without a title.
         previousTitle = _activeSessionTitle;
       }
+      if (_activeSessionId == null) _moveNewChatDrafts(sessionId);
       _activeSessionId = sessionId;
       if (serverId != null && serverId.isNotEmpty) {
         _activeSessionServerId = serverId;
@@ -17960,6 +17975,7 @@ class ChatProvider extends ChangeNotifier with WidgetsBindingObserver {
     _pendingImageLoads.clear();
     _toolEventReconciler.clear();
     _clearAttachment();
+    _restoreComposerAttachments();
     _clearRawState();
     // Set active server to the target server
     if (serverId != null) {
