@@ -1,6 +1,6 @@
 # SocketAgent privacy policy
 
-Effective December 23, 2026
+Effective December 30, 2026
 
 SocketAgent is published by Rubano Enterprises, LLC. This policy covers the SocketAgent app for Android, Windows and the web, the companion server you install on your own computers, and the relay service Rubano Enterprises runs at relay.jarofdirt.info.
 
@@ -79,7 +79,7 @@ You control this data. Deleting a session in the app deletes its history on the 
 
 If you switch a chat to another provider, your computer sends the new provider the recent part of that chat's transcript, up to about 120 KB, along with the chat's saved memory and open tasks. The new agent can search the rest of the transcript.
 
-**OpenAI voice calls.** If you start a Codex voice call, your device streams microphone audio directly to OpenAI's realtime service, and the transcript is saved to the session on your computer.
+**OpenAI voice calls.** If you start a Codex voice call or answer a call from an agent, your device streams microphone audio directly to OpenAI's realtime service, and the transcript is saved to the session on your computer. For a call from an agent, your computer also sends OpenAI the agent's reason for calling, its notes for the call and its answers to your questions, even when the agent runs on Claude or Gemini.
 
 **Voice input.** Dictation runs on your device. Microphone audio goes nowhere else.
 
@@ -100,10 +100,11 @@ If you switch a chat to another provider, your computer sends the new provider t
 ## Device permissions
 
 - Camera: scanning pairing QR codes.
-- Microphone: dictation and Codex voice calls.
+- Microphone: dictation, Codex voice calls and calls from agents. A call from an agent can keep the microphone on while the screen is off, until the call ends.
 - Notifications and exact alarms: notifications and reminders.
 - Display over other apps: showing a sign-in code while you complete a sign-in.
 - Bluetooth: routing audio to a headset.
+- Full-screen notifications: showing an incoming call from an agent.
 - Digital assistant: opening SocketAgent from the side key. It does not read your screen.
 
 SocketAgent does not request your location, contacts or photos. It reads the clipboard only when you paste.

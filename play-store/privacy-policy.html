@@ -25,7 +25,7 @@
 <body>
   <main>
     <h1>SocketAgent privacy policy</h1>
-    <p class="date">Effective December 23, 2026</p>
+    <p class="date">Effective December 30, 2026</p>
 
     <p>SocketAgent is published by Rubano Enterprises, LLC. This policy covers the SocketAgent app for Android, Windows and the web, the companion server you install on your own computers, and the relay service Rubano Enterprises runs at relay.jarofdirt.info.</p>
 
@@ -87,7 +87,7 @@
     <h2>Third parties</h2>
     <p><strong>AI providers.</strong> Your computer runs Claude Code, OpenAI Codex or Google's Antigravity CLI under your own account. They receive your prompts, the names of secrets available to the agent (not their values), and whatever the agent reads or runs on your computer. Those tools may send their own usage data to their providers. SocketAgent turns this off for Gemini.</p>
     <p>If you switch a chat to another provider, your computer sends the new provider the recent part of that chat's transcript, up to about 120 KB, along with the chat's saved memory and open tasks. The new agent can search the rest of the transcript.</p>
-    <p><strong>OpenAI voice calls.</strong> If you start a Codex voice call, your device streams microphone audio directly to OpenAI's realtime service, and the transcript is saved to the session on your computer.</p>
+    <p><strong>OpenAI voice calls.</strong> If you start a Codex voice call or answer a call from an agent, your device streams microphone audio directly to OpenAI's realtime service, and the transcript is saved to the session on your computer. For a call from an agent, your computer also sends OpenAI the agent's reason for calling, its notes for the call and its answers to your questions, even when the agent runs on Claude or Gemini.</p>
     <p><strong>Voice input.</strong> Dictation runs on your device. Microphone audio goes nowhere else.</p>
     <p><strong>ElevenLabs.</strong> If you choose ElevenLabs for text-to-speech with your own API key, the app sends ElevenLabs the text to be spoken.</p>
     <p><strong>Google.</strong> Firebase Cloud Messaging delivers notifications. Google Play Billing handles Play purchases. Google Sign-In and Google Drive are used when you sign in with Google. You can point notifications at your own Firebase project instead.</p>
@@ -100,10 +100,11 @@
     <h2>Device permissions</h2>
     <ul>
       <li>Camera: scanning pairing QR codes.</li>
-      <li>Microphone: dictation and Codex voice calls.</li>
+      <li>Microphone: dictation, Codex voice calls and calls from agents. A call from an agent can keep the microphone on while the screen is off, until the call ends.</li>
       <li>Notifications and exact alarms: notifications and reminders.</li>
       <li>Display over other apps: showing a sign-in code while you complete a sign-in.</li>
       <li>Bluetooth: routing audio to a headset.</li>
+      <li>Full-screen notifications: showing an incoming call from an agent.</li>
       <li>Digital assistant: opening SocketAgent from the side key. It does not read your screen.</li>
     </ul>
     <p>SocketAgent does not request your location, contacts or photos. It reads the clipboard only when you paste.</p>
